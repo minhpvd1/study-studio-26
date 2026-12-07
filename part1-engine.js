@@ -69,11 +69,9 @@
       rapidPicked: null,
       rapidScore: 0,
 
-      // 4b. Anti-Rote 120-Term Funnel (5 options + Bidirectional + Covert Retrieval)
+      // 4b. Anti-Rote 120-Term Funnel (4 options + Bidirectional)
       f120Filter: "all", // all | wrong | flagged
-      f120Covert: true,
       f120Anchor: true,
-      f120Revealed: false,
       f120Cur: null,
       f120Picked: null,
       f120LastId: null,
@@ -458,19 +456,19 @@
       }
       const sameUnit = shuffle(pool.filter((v) => !seen.has(v.id) && v.unit === target.unit));
       for (const v of sameUnit) {
-        if (picked.length >= 4) break;
+        if (picked.length >= 3) break;
         seen.add(v.id);
         picked.push(v);
       }
-      if (picked.length < 4) {
+      if (picked.length < 3) {
         const fallback = shuffle(D.vocab.filter((v) => !seen.has(v.id)));
         for (const v of fallback) {
-          if (picked.length >= 4) break;
+          if (picked.length >= 3) break;
           seen.add(v.id);
           picked.push(v);
         }
       }
-      return picked.slice(0, 4);
+      return picked.slice(0, 3);
     }
 
     function nextF120Question() {
@@ -516,13 +514,12 @@
 
       const distractors = pickF120Distractors(target, fs.allPool);
       const choices = shuffle([target, ...distractors]);
-      const letters = ["A", "B", "C", "D", "E"];
+      const letters = ["A", "B", "C", "D"];
       const options = choices.map((v, i) => ({ letter: letters[i], vocab: v }));
       const answerLetter = options.find((o) => o.vocab.id === target.id).letter;
 
       p1.f120Cur = { vocab: target, dir, options, answerLetter };
       p1.f120Picked = null;
-      p1.f120Revealed = !p1.f120Covert;
       p1.f120LastId = target.id;
     }
 
@@ -1346,11 +1343,10 @@
         <div class="mu-funnel-card">
           <div class="mu-funnel-top">
             <div>
-              <strong>⚡ Phễu 120 Từ Chống Vẹt (5 lựa chọn · Xuôi/Ngược)</strong>
+              <strong>⚡ Phễu 120 Từ (4 lựa chọn · Xuôi/Ngược)</strong>
               ${fs.green === fs.total ? '<span class="badge badge-done" style="margin-left:6px;">🎉 Chắc 100%!</span>' : ""}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <button type="button" class="btn btn-sm ${p1.f120Covert ? "btn-primary" : ""}" id="p1-f120-covert" title="Ẩn 5 lựa chọn để tự nhớ trong đầu trước khi xem">🧠 Nghĩ trước: ${p1.f120Covert ? "Bật" : "Tắt"}</button>
               <button type="button" class="btn btn-sm ${p1.f120Anchor ? "btn-primary" : ""}" id="p1-f120-anchor" title="Bôi vàng từ khóa neo trong định nghĩa">🔦 Bôi vàng neo: ${p1.f120Anchor ? "Bật" : "Tắt"}</button>
               ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "wrong" ? "btn-primary" : ""}" id="p1-f120-wrong">Chỉ ôn sai (${fs.wrongCount})</button>` : ""}
               ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "flagged" ? "btn-primary" : ""}" id="p1-f120-flag">📌 Chỉ ôn đã ghim (${fs.flaggedCount})</button>` : ""}
@@ -1372,30 +1368,23 @@
         </div>
       `;
 
-      const optionsHtml = !p1.f120Revealed && !p1.f120Picked
-        ? `
-          <div class="alert" style="text-align:center;padding:18px;margin-top:12px;">
-            <div style="margin-bottom:10px;color:var(--ink-secondary);">Hãy tự gọi tên đáp án trong đầu trước (2 giây), rồi bấm để đối chiếu:</div>
-            <button type="button" class="btn btn-primary" id="p1-f120-reveal">Hiện 5 lựa chọn (Space)</button>
-          </div>
-        `
-        : `
-          <div class="option-list" style="grid-template-columns:${isFwd ? "repeat(auto-fit,minmax(220px,1fr))" : "1fr"};margin-top:12px;">
-            ${cur.options
-              .map((o, idx) => {
-                let cls = "option-btn";
-                if (p1.f120Picked) {
-                  if (o.letter === cur.answerLetter) cls += " correct";
-                  else if (o.letter === p1.f120Picked) cls += " wrong";
-                }
-                const labelText = isFwd
-                  ? `<strong>${esc(o.vocab.term)}</strong>`
-                  : renderDefWithAnchor(o.vocab.definition, o.vocab.keyword, p1.f120Anchor);
-                return `<button type="button" class="${cls}" data-p1-f120-pick="${o.letter}" ${p1.f120Picked ? "disabled" : ""} style="text-align:left;"><span class="badge" style="margin-right:6px;">${idx + 1}</span> <strong>${o.letter}.</strong> ${labelText}</button>`;
-              })
-              .join("")}
-          </div>
-        `;
+      const optionsHtml = `
+        <div class="option-list" style="grid-template-columns:${isFwd ? "repeat(2,minmax(0,1fr))" : "1fr"};margin-top:12px;">
+          ${cur.options
+            .map((o, idx) => {
+              let cls = "option-btn";
+              if (p1.f120Picked) {
+                if (o.letter === cur.answerLetter) cls += " correct";
+                else if (o.letter === p1.f120Picked) cls += " wrong";
+              }
+              const labelText = isFwd
+                ? `<strong>${esc(o.vocab.term)}</strong>`
+                : renderDefWithAnchor(o.vocab.definition, o.vocab.keyword, p1.f120Anchor);
+              return `<button type="button" class="${cls}" data-p1-f120-pick="${o.letter}" ${p1.f120Picked ? "disabled" : ""} style="text-align:left;"><span class="badge" style="margin-right:6px;">${idx + 1}</span> <strong>${o.letter}.</strong> ${labelText}</button>`;
+            })
+            .join("")}
+        </div>
+      `;
 
       const feedbackHtml = p1.f120Picked
         ? `
@@ -2012,13 +2001,7 @@
         return true;
       }
 
-      // Funnel 120 (Anti-Rote 5 options)
-      if (t.id === "p1-f120-covert") {
-        p1.f120Covert = !p1.f120Covert;
-        if (!p1.f120Covert) p1.f120Revealed = true;
-        reRender();
-        return true;
-      }
+      // Funnel 120 (4 options)
       if (t.id === "p1-f120-anchor") {
         p1.f120Anchor = !p1.f120Anchor;
         reRender();
@@ -2045,11 +2028,6 @@
           reRender();
           showToast("Đã đặt lại Phễu 120 Từ.");
         }
-        return true;
-      }
-      if (t.id === "p1-f120-reveal") {
-        p1.f120Revealed = true;
-        reRender();
         return true;
       }
       if (t.matches("[data-p1-f120-pick]") && !p1.f120Picked && p1.f120Cur) {
@@ -2224,15 +2202,10 @@
 
     function handleKeydown(e, reRender) {
       if (p1.sub === "funnel120" && p1.f120Cur) {
-        if (e.code === "Space" && !p1.f120Revealed && !p1.f120Picked) {
-          e.preventDefault();
-          document.getElementById("p1-f120-reveal")?.click();
-          return true;
-        }
-        const letters5 = ["A", "B", "C", "D", "E"];
-        if (["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].includes(e.code) && p1.f120Revealed && !p1.f120Picked) {
+        const letters4 = ["A", "B", "C", "D"];
+        if (["Digit1", "Digit2", "Digit3", "Digit4"].includes(e.code) && !p1.f120Picked) {
           const idx = Number(e.code.replace("Digit", "")) - 1;
-          document.querySelector(`[data-p1-f120-pick="${letters5[idx]}"]`)?.click();
+          document.querySelector(`[data-p1-f120-pick="${letters4[idx]}"]`)?.click();
           return true;
         }
         if (e.code === "Enter" && p1.f120Picked) {
