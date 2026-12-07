@@ -723,6 +723,7 @@ tr:nth-child(even) td { background: var(--bg-table-stripe); }
   font-family: var(--font-sans);
   font-size: 0.92rem;
   cursor: pointer;
+  user-select: text;
   transition: all var(--transition);
 }
 .option-btn:hover { background: var(--bg-hover); border-color: var(--accent); }
