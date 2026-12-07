@@ -171,7 +171,6 @@
         <div class="vi-trans-head">
           <span>🇻🇳 Dịch tự động</span>
           <div class="vi-trans-actions">
-            <button type="button" class="vi-mini-btn" id="vi-pop-speak">🔊 Nghe</button>
             <button type="button" class="vi-mini-btn" id="vi-pop-close">×</button>
           </div>
         </div>
@@ -198,10 +197,6 @@
   document.addEventListener("click", (e) => {
     if (e.target.id === "vi-pop-close") {
       selPop.hidden = true;
-      return;
-    }
-    if (e.target.id === "vi-pop-speak") {
-      speakText(lastSelText);
       return;
     }
     if (!selPop.hidden && !selPop.contains(e.target)) {

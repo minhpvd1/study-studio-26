@@ -378,7 +378,6 @@
                       <td>${esc(v.definition)}</td>
                       <td>
                         <div style="display:flex;flex-direction:column;gap:5px;">
-                          <button type="button" class="btn btn-sm" data-speak="${esc(v.term)}">🔊 Nghe</button>
                           <button type="button" class="btn btn-sm ${done ? "btn-done" : ""}" data-toggle-vocab="${esc(v.id)}">
                             ${done ? "✓ Đã thuộc" : "Đánh dấu"}
                           </button>
@@ -411,7 +410,6 @@
                   ? `
                     <div class="badge">Mặt trước — Thuật ngữ</div>
                     <div class="flashcard-term">${esc(cur.term)}</div>
-                    <button type="button" class="btn btn-sm" data-speak="${esc(cur.term)}">🔊 Phát âm tiếng Anh</button>
                   `
                   : `
                     <div class="badge badge-done">Mặt sau — Nghĩa &amp; Từ khóa 2 giây</div>
@@ -1117,10 +1115,6 @@
     }
 
     // Vocab
-    if (t.matches("[data-speak]")) {
-      speakEn(t.dataset.speak);
-      return;
-    }
     if (t.matches("[data-toggle-vocab]")) {
       const id = t.dataset.toggleVocab;
       state.vocabMastered[id] = !state.vocabMastered[id];

@@ -1120,7 +1120,6 @@
                         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                           <strong>🔍 Phân tích: ${esc(it.term)}</strong>
                           ${it.vi ? `<span>— <em>${esc(it.vi)}</em></span>` : ""}
-                          <button type="button" class="mu-mini-btn" data-speak="${esc(it.term)}">🔊 Nghe</button>
                         </div>
                         <div style="margin-top:4px;"><strong>Mẹo chốt 2 giây:</strong> Gặp từ khóa neo ${it.keyword ? `<mark class="mu-anchor">${esc(it.keyword)}</mark>` : "<em>trong định nghĩa</em>"} → chốt ngay <strong>${esc(it.term)}</strong>.</div>
                         <div style="margin-top:4px;"><strong>Định nghĩa chuẩn (${it.answer}):</strong> ${renderDefWithAnchor(correctDef.text, it.keyword, true)}</div>
@@ -1413,7 +1412,6 @@
           <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div style="display:flex;gap:8px;">
               <button type="button" class="btn btn-sm ${isFlagged ? "btn-primary" : ""}" id="p1-f120-pin">${isFlagged ? "📌 Đã ghim ôn" : "📌 Ghim ôn"}</button>
-              <button type="button" class="btn btn-sm" data-speak="${esc(v.term)}">🔊 Nghe</button>
             </div>
             <button type="button" class="btn btn-primary" id="p1-f120-next">Câu tiếp theo (Enter) →</button>
           </div>
@@ -1433,7 +1431,7 @@
             ${
               isFwd
                 ? renderDefWithAnchor(v.definition, v.keyword, p1.f120Anchor)
-                : `<span>${esc(v.term)}</span> <button type="button" class="btn btn-sm" style="margin-left:8px;" data-speak="${esc(v.term)}">🔊 Nghe</button>`
+                : `<span>${esc(v.term)}</span>`
             }
           </div>
           ${optionsHtml}
@@ -1514,7 +1512,6 @@
           <div style="margin-bottom:8px;">Từ khóa 2 giây: <span class="kw-pill">${esc(cur.keyword)}</span></div>
           <p style="margin-top:0;">${esc(cur.definition)}</p>
           <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm" id="p1-type-speak">🔊 Nghe phát âm</button>
             <button type="button" class="btn btn-sm" id="p1-type-hint">Gợi ý 1 chữ cái ${hintPreview ? `(${esc(hintPreview)})` : ""}</button>
           </div>
           <div style="display:flex;gap:8px;align-items:center;">
@@ -2085,10 +2082,6 @@
       }
 
       // Typing
-      if (t.id === "p1-type-speak") {
-        speakEn(p1.typeItems[p1.typeIdx].term);
-        return true;
-      }
       if (t.id === "p1-type-hint") {
         p1.typeHintLen++;
         reRender();
