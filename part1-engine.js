@@ -867,7 +867,7 @@
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="timer-clock" id="p1-exam-clock">${clockStr}</span>
             <button type="button" class="btn btn-sm" id="p1-ex-timer-toggle">${p1.examTimerRunning ? "Tạm dừng" : "Bấm giờ 15p"}</button>
-            <button type="button" class="btn btn-sm btn-primary" id="p1-ex-new">↻ Sinh đề mới ngay</button>
+            <button type="button" class="btn btn-sm btn-primary" id="p1-ex-new">↻ Đề mới</button>
           </div>
         </div>
 
@@ -971,14 +971,14 @@
       const totalOrig = D.part1.matchupSets.reduce((a, s) => a + s.items.length, 0);
       const subBar = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
-          <button type="button" class="btn btn-sm ${p1.muMode === "smart" ? "btn-primary" : ""}" data-p1-mumode="smart">🎯 Luyện Thông Minh (5 câu)</button>
-          <button type="button" class="btn btn-sm ${p1.muMode === "orig" ? "btn-primary" : ""}" data-p1-mumode="orig">${D.part1.matchupSets.length} Bảng Full (${totalOrig} câu)</button>
-          <button type="button" class="btn btn-sm ${p1.muMode === "gen" ? "btn-primary" : ""}" data-p1-mumode="gen">Sinh bảng ngẫu nhiên (∞)</button>
-          <button type="button" class="btn btn-sm ${p1.muMode === "arena" ? "btn-primary" : ""}" data-p1-mumode="arena">⚡ Đấu Nối Thẻ Tương Tác</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "smart" ? "btn-primary" : ""}" data-p1-mumode="smart">🎯 Phễu 5</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "orig" ? "btn-primary" : ""}" data-p1-mumode="orig">${D.part1.matchupSets.length} Bảng</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "gen" ? "btn-primary" : ""}" data-p1-mumode="gen">🔀 Ngẫu nhiên</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "arena" ? "btn-primary" : ""}" data-p1-mumode="arena">⚡ Nối thẻ</button>
           ${
             p1.muMode !== "arena"
-              ? `<button type="button" class="btn btn-sm ${p1.muAnchor ? "btn-primary" : ""}" id="p1-mu-anchor-toggle" title="Bôi vàng 1–2 từ khóa neo trong định nghĩa để quét nhanh">🔦 Soi từ khóa neo: ${p1.muAnchor ? "Đang Bật" : "Tắt"}</button>
-                 <button type="button" class="btn btn-sm ${p1.muInstant ? "btn-done" : ""}" id="p1-mu-instant-toggle" title="Bật để chọn xong 1 câu biết đúng/sai ngay">⚡ Chấm ngay từng câu: ${p1.muInstant ? "Đang Bật" : "Tắt"}</button>`
+              ? `<button type="button" class="btn btn-sm ${p1.muAnchor ? "btn-primary" : ""}" id="p1-mu-anchor-toggle" title="Bôi vàng 1–2 từ khóa neo trong định nghĩa">🔦 Neo</button>
+                 <button type="button" class="btn btn-sm ${p1.muInstant ? "btn-done" : ""}" id="p1-mu-instant-toggle" title="Chọn xong 1 câu biết đúng/sai ngay">⚡ Chấm ngay</button>`
               : ""
           }
         </div>
@@ -1041,14 +1041,14 @@
           <div class="mu-funnel-card">
             <div class="mu-funnel-top">
               <div>
-                <strong>Phễu ôn 115 câu (5 câu/nhịp)</strong>
-                ${fs.green === fs.total ? '<span class="badge badge-done" style="margin-left:6px;">🎉 Đã chắc 100%!</span>' : ""}
+                <strong>Phễu 115 câu</strong>
+                ${fs.green === fs.total ? '<span class="badge badge-done" style="margin-left:6px;">🎉 Chắc 100%!</span>' : ""}
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <button type="button" class="btn btn-sm ${p1.muPreviewOpen ? "btn-primary" : ""}" id="p1-mu-preview-toggle">Xem trước</button>
-                ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "wrong" ? "btn-primary" : ""}" id="p1-mu-wrong-only">Chỉ ôn câu sai (${fs.wrongCount})</button>` : ""}
-                ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "flagged" ? "btn-primary" : ""}" id="p1-mu-flag-only">📌 Chỉ ôn đã ghim (${fs.flaggedCount})</button>` : ""}
-                <button type="button" class="btn btn-sm" id="p1-mu-reset-funnel" title="Đặt lại tiến độ phễu">↺ Reset phễu</button>
+                <button type="button" class="btn btn-sm ${p1.muPreviewOpen ? "btn-primary" : ""}" id="p1-mu-preview-toggle" title="Xem nhanh 5 từ">👁 Xem</button>
+                ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "wrong" ? "btn-primary" : ""}" id="p1-mu-wrong-only">✕ Sai (${fs.wrongCount})</button>` : ""}
+                ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "flagged" ? "btn-primary" : ""}" id="p1-mu-flag-only">📌 Ghim (${fs.flaggedCount})</button>` : ""}
+                <button type="button" class="btn btn-sm" id="p1-mu-reset-funnel" title="Đặt lại tiến độ phễu">↺</button>
               </div>
             </div>
             <div class="mu-funnel-bar" aria-label="Tiến độ phễu 115 câu">
@@ -1155,8 +1155,8 @@
           ${p1.muChecked ? `<button type="button" class="btn" id="p1-mu-analyze-all">${data.items.every((it) => p1.muAnalyzed[it.num]) ? "Ẩn phân tích" : "🔍 Phân tích tất cả"}</button>` : ""}
           ${
             p1.muMode === "smart"
-              ? `<button type="button" class="btn ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-smart-next">▶ Tiếp 5 câu kế tiếp →</button>`
-              : `<button type="button" class="btn" id="p1-mu-reset">🔀 Làm lại (Xáo trộn)</button>`
+              ? `<button type="button" class="btn ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-smart-next">▶ Tiếp 5 →</button>`
+              : `<button type="button" class="btn" id="p1-mu-reset">🔀 Làm lại</button>`
           }
           ${p1.muChecked ? `<span class="badge badge-done">Đúng ${okCount} / ${data.items.length}</span>` : ""}
         </div>
@@ -1175,8 +1175,8 @@
 
       return `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
-          <button type="button" class="btn btn-sm ${p1.gapMode === "orig" ? "btn-primary" : ""}" data-p1-gapmode="orig">Word Box A &amp; B gốc (20 câu)</button>
-          <button type="button" class="btn btn-sm ${p1.gapMode === "gen" ? "btn-primary" : ""}" data-p1-gapmode="gen">Sinh Cloze Vô Hạn (120 từ)</button>
+          <button type="button" class="btn btn-sm ${p1.gapMode === "orig" ? "btn-primary" : ""}" data-p1-gapmode="orig">Gốc (20)</button>
+          <button type="button" class="btn btn-sm ${p1.gapMode === "gen" ? "btn-primary" : ""}" data-p1-gapmode="gen">∞ Cloze</button>
           ${
             p1.gapMode === "orig"
               ? D.part1.gapSets.map((g, i) => `<button type="button" class="btn btn-sm ${p1.gapOrigIdx === i ? "btn-done" : ""}" data-p1-gaporig="${i}">${esc(g.title)}</button>`).join("")
@@ -1218,8 +1218,8 @@
 
       const controls = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;">
-          <button type="button" class="btn btn-sm ${p1.abcdMode === "orig" ? "btn-primary" : ""}" data-p1-abcdmode="orig">Ngân hàng gốc (${D.part1.abcdItems.length} câu)</button>
-          <button type="button" class="btn btn-sm ${p1.abcdMode === "gen" ? "btn-primary" : ""}" data-p1-abcdmode="gen">Sinh Vô Hạn 3 Chiều</button>
+          <button type="button" class="btn btn-sm ${p1.abcdMode === "orig" ? "btn-primary" : ""}" data-p1-abcdmode="orig">Gốc (${D.part1.abcdItems.length})</button>
+          <button type="button" class="btn btn-sm ${p1.abcdMode === "gen" ? "btn-primary" : ""}" data-p1-abcdmode="gen">∞ 3 Chiều</button>
           ${
             p1.abcdMode === "gen"
               ? `
@@ -1343,14 +1343,14 @@
         <div class="mu-funnel-card">
           <div class="mu-funnel-top">
             <div>
-              <strong>⚡ Phễu 120 Từ (4 lựa chọn · Xuôi/Ngược)</strong>
+              <strong>⚡ Phễu 120</strong>
               ${fs.green === fs.total ? '<span class="badge badge-done" style="margin-left:6px;">🎉 Chắc 100%!</span>' : ""}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <button type="button" class="btn btn-sm ${p1.f120Anchor ? "btn-primary" : ""}" id="p1-f120-anchor" title="Bôi vàng từ khóa neo trong định nghĩa">🔦 Bôi vàng neo: ${p1.f120Anchor ? "Bật" : "Tắt"}</button>
-              ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "wrong" ? "btn-primary" : ""}" id="p1-f120-wrong">Chỉ ôn sai (${fs.wrongCount})</button>` : ""}
-              ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "flagged" ? "btn-primary" : ""}" id="p1-f120-flag">📌 Chỉ ôn đã ghim (${fs.flaggedCount})</button>` : ""}
-              <button type="button" class="btn btn-sm" id="p1-f120-reset" title="Đặt lại tiến độ phễu 120 từ">↺ Reset</button>
+              <button type="button" class="btn btn-sm ${p1.f120Anchor ? "btn-primary" : ""}" id="p1-f120-anchor" title="Bôi vàng từ khóa neo">🔦 Neo</button>
+              ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "wrong" ? "btn-primary" : ""}" id="p1-f120-wrong">✕ Sai (${fs.wrongCount})</button>` : ""}
+              ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "flagged" ? "btn-primary" : ""}" id="p1-f120-flag">📌 Ghim (${fs.flaggedCount})</button>` : ""}
+              <button type="button" class="btn btn-sm" id="p1-f120-reset" title="Đặt lại tiến độ phễu 120 từ">↺</button>
             </div>
           </div>
           <div class="mu-funnel-bar" aria-label="Tiến độ phễu 120 từ">
@@ -1402,7 +1402,7 @@
             <div style="display:flex;gap:8px;">
               <button type="button" class="btn btn-sm ${isFlagged ? "btn-primary" : ""}" id="p1-f120-pin">${isFlagged ? "📌 Đã ghim ôn" : "📌 Ghim ôn"}</button>
             </div>
-            <button type="button" class="btn btn-primary" id="p1-f120-next">Câu tiếp theo (Enter) →</button>
+            <button type="button" class="btn btn-primary" id="p1-f120-next">Tiếp →</button>
           </div>
         `
         : "";
@@ -1576,13 +1576,13 @@
         <div class="card">
           <div class="sub-tabs">
             <button type="button" class="sub-tab ${p1.sub === "exam" ? "active" : ""}" data-p1sub="exam">Đề 3.0đ</button>
-            <button type="button" class="sub-tab ${p1.sub === "funnel120" ? "active" : ""}" data-p1sub="funnel120">⚡ Phễu 120 Từ</button>
+            <button type="button" class="sub-tab ${p1.sub === "funnel120" ? "active" : ""}" data-p1sub="funnel120">⚡ Phễu 120</button>
             <button type="button" class="sub-tab ${p1.sub === "matchup" ? "active" : ""}" data-p1sub="matchup">Match-up</button>
-            <button type="button" class="sub-tab ${p1.sub === "gaps" ? "active" : ""}" data-p1sub="gaps">Fill in Gaps</button>
+            <button type="button" class="sub-tab ${p1.sub === "gaps" ? "active" : ""}" data-p1sub="gaps">Gaps</button>
             <button type="button" class="sub-tab ${p1.sub === "abcd" ? "active" : ""}" data-p1sub="abcd">ABCD</button>
-            <button type="button" class="sub-tab ${p1.sub === "duel" ? "active" : ""}" data-p1sub="duel">10 Cặp dễ nhầm</button>
-            <button type="button" class="sub-tab ${p1.sub === "typing" ? "active" : ""}" data-p1sub="typing">Gõ chính tả</button>
-            <button type="button" class="sub-tab ${p1.sub === "wrong" ? "active" : ""}" data-p1sub="wrong">Câu sai (${s.wrongBank.length})</button>
+            <button type="button" class="sub-tab ${p1.sub === "duel" ? "active" : ""}" data-p1sub="duel">10 Cặp</button>
+            <button type="button" class="sub-tab ${p1.sub === "typing" ? "active" : ""}" data-p1sub="typing">Gõ từ</button>
+            <button type="button" class="sub-tab ${p1.sub === "wrong" ? "active" : ""}" data-p1sub="wrong">Sai (${s.wrongBank.length})</button>
           </div>
           ${content}
         </div>

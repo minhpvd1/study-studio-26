@@ -173,12 +173,8 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
           <h2 style="margin:0;font-size:1.15rem;">${esc(unit.title)}</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm ${p2.pinPassage ? "btn-primary" : ""}" id="p2-pin-passage">
-              ${p2.pinPassage ? "📌 Đang ghim" : "📌 Ghim bài"}
-            </button>
-            <button type="button" class="btn btn-sm ${p2.showBilingual ? "btn-primary" : ""}" id="p2-toggle-bilingual">
-              ${p2.showBilingual ? "Ẩn dịch" : "🇻🇳 Dịch bài"}
-            </button>
+            <button type="button" class="btn btn-sm ${p2.pinPassage ? "btn-primary" : ""}" id="p2-pin-passage" title="Ghim bài đọc khi cuộn">📌 Ghim</button>
+            <button type="button" class="btn btn-sm ${p2.showBilingual ? "btn-primary" : ""}" id="p2-toggle-bilingual" title="Hiện/ẩn bản dịch tiếng Việt">🇻🇳 Dịch</button>
           </div>
         </div>
 
@@ -449,9 +445,9 @@
         <div class="card">
           <div class="sub-tabs">
             <button type="button" class="sub-tab ${p2.sub === "practice" ? "active" : ""}" data-p2sub="practice">9 Bài đọc</button>
-            <button type="button" class="sub-tab ${p2.sub === "exam" ? "active" : ""}" data-p2sub="exam">Thi thử (14 đề)</button>
+            <button type="button" class="sub-tab ${p2.sub === "exam" ? "active" : ""}" data-p2sub="exam">Thi thử</button>
             <button type="button" class="sub-tab ${p2.sub === "tf" ? "active" : ""}" data-p2sub="tf">True / False</button>
-            <button type="button" class="sub-tab ${p2.sub === "plc" ? "active" : ""}" data-p2sub="plc">5 Khuôn &amp; PLC</button>
+            <button type="button" class="sub-tab ${p2.sub === "plc" ? "active" : ""}" data-p2sub="plc">Khuôn &amp; PLC</button>
           </div>
           ${body}
         </div>
