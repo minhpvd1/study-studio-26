@@ -1,0 +1,1909 @@
+(() => {
+  "use strict";
+
+  const UNITS_ORDER = [12, 11, 13, 5, 1, 4, 7, 8, 9, 10];
+  const BOX_INTERVALS_MS = [0, 10 * 60e3, 6 * 3600e3, 24 * 3600e3, 3 * 86400e3, 7 * 86400e3];
+
+  function createPart1Master(D, getState, saveState, helpers) {
+    const { esc, shuffle, speakEn, addWrongItem, removeWrongItem, showToast } = helpers;
+
+    const p1 = {
+      sub: "exam", // exam | matchup | gaps | abcd | duel | typing | wrong
+      scope: "all", // all | marketing | management | production | due | 12 | 11 | ...
+      count: 10,
+      difficulty: "standard", // standard | trap
+      includeExtended: false, // false = chi lay tu cot loi trong sach (9 Units)
+
+      // 1. Exam 3.0đ unlimited
+      examData: null,
+      examMuAns: {},
+      examBAns: {},
+      examChecked: false,
+      examTimerSec: 15 * 60,
+      examTimerRunning: false,
+      examTimerId: null,
+
+      // 2. Match-up
+      muMode: "smart", // smart | orig | gen | arena
+      muOrigIdx: 0,
+      muOrigShuffled: {},
+      muGenData: null,
+      muSmartData: null,
+      muSmartFilter: "all", // all | wrong | flagged
+      muLastSmartIds: [],
+      muAnchor: false,
+      muPreviewOpen: false,
+      muAns: {},
+      muChecked: false,
+      muInstant: false,
+      muGraded: {},
+      muAnalyzed: {},
+      arenaPairs: [],
+      arenaTerms: [],
+      arenaDefs: [],
+      arenaPickTerm: null,
+      arenaPickDef: null,
+      arenaMatched: {},
+      arenaWrongPair: null,
+      arenaCombo: 0,
+      arenaErrors: 0,
+      arenaSec: 0,
+      arenaTimerId: null,
+
+      // 3. Gaps
+      gapMode: "orig", // orig | gen
+      gapOrigIdx: 0,
+      gapGenData: null,
+      gapAns: {},
+      gapChecked: false,
+      activeGapNum: null,
+
+      // 4. ABCD
+      abcdMode: "orig", // orig | gen
+      abcdDir: "def2term", // def2term | term2def | kw2term
+      abcdView: "list", // list | rapid
+      abcdGenItems: [],
+      abcdAns: {},
+      abcdChecked: false,
+      rapidIdx: 0,
+      rapidPicked: null,
+      rapidScore: 0,
+
+      // 5. Trap Duel
+      duelItems: [],
+      duelIdx: 0,
+      duelPicked: null,
+      duelScore: 0,
+
+      // 6. Typing
+      typeItems: [],
+      typeIdx: 0,
+      typeInput: "",
+      typeHintLen: 0,
+      typeChecked: false,
+      typeCorrect: false,
+      typeScore: 0,
+    };
+
+    function ensureStats() {
+      const s = getState();
+      if (!s.srs) s.srs = {};
+      if (!s.part1Stats) {
+        s.part1Stats = { attempts: 0, totalAnswered: 0, totalCorrect: 0, streak: 0, bestStreak: 0, history: [] };
+      }
+      return s;
+    }
+
+    function recordTermResult(vocabId, isCorrect) {
+      const s = ensureStats();
+      const now = Date.now();
+      const cur = s.srs[vocabId] || { right: 0, wrong: 0, box: 0, dueAt: 0 };
+      if (isCorrect) {
+        cur.right++;
+        cur.box = Math.min(5, cur.box + 1);
+        cur.dueAt = now + BOX_INTERVALS_MS[cur.box];
+        s.part1Stats.totalCorrect++;
+        s.part1Stats.streak++;
+        if (s.part1Stats.streak > s.part1Stats.bestStreak) s.part1Stats.bestStreak = s.part1Stats.streak;
+        if (cur.box >= 2) s.vocabMastered[vocabId] = true;
+      } else {
+        cur.wrong++;
+        cur.box = Math.max(0, cur.box - 1);
+        cur.dueAt = now + BOX_INTERVALS_MS[0];
+        s.part1Stats.streak = 0;
+      }
+      s.part1Stats.totalAnswered++;
+      s.srs[vocabId] = cur;
+      saveState();
+    }
+
+    function recordGenericStat(isCorrect) {
+      const s = ensureStats();
+      s.part1Stats.totalAnswered++;
+      if (isCorrect) {
+        s.part1Stats.totalCorrect++;
+        s.part1Stats.streak++;
+        if (s.part1Stats.streak > s.part1Stats.bestStreak) s.part1Stats.bestStreak = s.part1Stats.streak;
+      } else {
+        s.part1Stats.streak = 0;
+      }
+      saveState();
+    }
+
+    function getScopedPool() {
+      const s = ensureStats();
+      const now = Date.now();
+      let pool = D.vocab.filter((v) => v.keyword !== "collocation");
+      if (!p1.includeExtended && p1.scope !== "10") {
+        pool = pool.filter((v) => v.coreBook === true);
+      }
+      if (p1.scope === "marketing") pool = pool.filter((v) => v.group === "marketing");
+      else if (p1.scope === "management") pool = pool.filter((v) => v.group === "management");
+      else if (p1.scope === "production") pool = pool.filter((v) => v.group === "production");
+      else if (p1.scope === "due") {
+        const due = pool.filter((v) => {
+          const rec = s.srs[v.id];
+          return !rec || rec.box <= 1 || rec.dueAt <= now;
+        });
+        if (due.length >= 4) pool = due;
+      } else if (/^\d+$/.test(p1.scope)) {
+        const u = Number(p1.scope);
+        const sub = pool.filter((v) => v.unit === u);
+        if (sub.length) pool = sub;
+      }
+      return pool;
+    }
+
+    function pickTermsWeighted(n) {
+      const pool = getScopedPool();
+      if (p1.scope === "all" && n >= 5) {
+        const mkt = shuffle(pool.filter((v) => v.group === "marketing"));
+        const other = shuffle(pool.filter((v) => v.group !== "marketing"));
+        const mktCount = Math.max(1, Math.round(n * 0.35));
+        const picked = [...mkt.slice(0, mktCount), ...other.slice(0, n - mktCount)];
+        if (picked.length < n) {
+          const ids = new Set(picked.map((x) => x.id));
+          picked.push(...shuffle(pool.filter((x) => !ids.has(x.id))).slice(0, n - picked.length));
+        }
+        return shuffle(picked).slice(0, n);
+      }
+      const res = [];
+      while (res.length < n) {
+        res.push(...shuffle(pool));
+      }
+      return res.slice(0, n);
+    }
+
+    function pickDistractors(target, allPool, count = 3) {
+      const chosen = [];
+      const usedIds = new Set([target.id]);
+      if (p1.difficulty === "trap" && target.confusableWith?.length) {
+        const trapPool = allPool.filter(
+          (x) => !usedIds.has(x.id) && target.confusableWith.some((cw) => x.term.toLowerCase().includes(cw.toLowerCase()))
+        );
+        for (const tp of shuffle(trapPool)) {
+          if (chosen.length < count) {
+            chosen.push(tp);
+            usedIds.add(tp.id);
+          }
+        }
+      }
+      const sameUnit = shuffle(allPool.filter((x) => !usedIds.has(x.id) && x.unit === target.unit));
+      for (const su of sameUnit) {
+        if (chosen.length < count) {
+          chosen.push(su);
+          usedIds.add(su.id);
+        }
+      }
+      const rest = shuffle(allPool.filter((x) => !usedIds.has(x.id)));
+      for (const r of rest) {
+        if (chosen.length < count) {
+          chosen.push(r);
+          usedIds.add(r.id);
+        }
+      }
+      return chosen;
+    }
+
+    // --- GENERATORS ---
+    function generateExam30() {
+      const terms = pickTermsWeighted(10);
+      const muTerms = terms.slice(0, 5);
+      const letters = ["A", "B", "C", "D", "E"];
+      const shuffledDefs = shuffle(muTerms.map((t) => ({ id: t.id, text: t.definition })));
+      const defMap = {};
+      shuffledDefs.forEach((d, idx) => {
+        defMap[d.id] = letters[idx];
+      });
+      const matchup = {
+        items: muTerms.map((t, idx) => ({ num: idx + 1, term: t.term, vocabId: t.id, unit: t.unit, bookPage: t.bookPage, keyword: t.keyword, vi: t.vi, answer: defMap[t.id] })),
+        definitions: shuffledDefs.map((d, idx) => ({ letter: letters[idx], text: d.text })),
+      };
+
+      const partBType = Math.random() < 0.5 ? "gaps" : "abcd";
+      const bTerms = terms.slice(5, 10);
+      let wordBox = [];
+      let gapItems = [];
+      let abcdItems = [];
+
+      if (partBType === "gaps") {
+        const extra = p1.difficulty === "trap" ? pickDistractors(bTerms[0], D.vocab, 2).map((x) => x.term) : [];
+        wordBox = shuffle([...bTerms.map((t) => t.term), ...extra]);
+        gapItems = bTerms.map((t, idx) => ({
+          num: idx + 6,
+          vocabId: t.id,
+          prompt: t.clozePrompt,
+          answer: t.term,
+          keyword: t.keyword,
+          vi: t.vi,
+        }));
+      } else {
+        const allPool = D.vocab.filter((v) => v.keyword !== "collocation");
+        abcdItems = bTerms.map((t, idx) => {
+          const opts = shuffle([t, ...pickDistractors(t, allPool, 3)]);
+          const optLetters = ["A", "B", "C", "D"];
+          const options = {};
+          let ans = "A";
+          opts.forEach((o, i) => {
+            options[optLetters[i]] = o.term;
+            if (o.id === t.id) ans = optLetters[i];
+          });
+          return { num: idx + 6, vocabId: t.id, question: t.definition, options, answer: ans, keyword: t.keyword, vi: t.vi };
+        });
+      }
+
+      p1.examData = { matchup, partBType, wordBox, gapItems, abcdItems };
+      p1.examMuAns = {};
+      p1.examBAns = {};
+      p1.examChecked = false;
+      p1.examTimerSec = 15 * 60;
+      clearInterval(p1.examTimerId);
+      p1.examTimerRunning = false;
+    }
+
+    function buildShuffledOrigSet(idx) {
+      const orig = D.part1.matchupSets[idx];
+      const letters = orig.definitions.map((d) => d.letter);
+      const shuffledDefs = shuffle(orig.definitions.map((d) => ({ oldLetter: d.letter, text: d.text })));
+      const oldToNew = {};
+      shuffledDefs.forEach((d, i) => {
+        oldToNew[d.oldLetter] = letters[i];
+      });
+      const shuffledItems = shuffle(orig.items).map((it, i) => ({
+        ...it,
+        num: i + 1,
+        answer: oldToNew[it.answer] || it.answer,
+      }));
+      p1.muOrigShuffled[idx] = {
+        ...orig,
+        items: shuffledItems,
+        definitions: shuffledDefs.map((d, i) => ({ letter: letters[i], text: d.text })),
+      };
+    }
+
+    function ensureMuMastery() {
+      const s = getState();
+      if (!s.muMastery) s.muMastery = {};
+      return s.muMastery;
+    }
+
+    function recordMuMastery(vocabId, isCorrect) {
+      if (!vocabId) return;
+      const m = ensureMuMastery();
+      const cur = m[vocabId] || { streak: 0, wrongs: 0, lastWrongAt: 0, flagged: false };
+      if (isCorrect) {
+        cur.streak = Math.min(2, (cur.streak || 0) + 1);
+        if (cur.streak >= 2) cur.flagged = false;
+      } else {
+        cur.streak = 0;
+        cur.wrongs = (cur.wrongs || 0) + 1;
+        cur.lastWrongAt = Date.now();
+      }
+      m[vocabId] = cur;
+      saveState();
+    }
+
+    function resetMuRoundUi() {
+      p1.muAns = {};
+      p1.muChecked = false;
+      p1.muGraded = {};
+      p1.muAnalyzed = {};
+      p1.muPreviewOpen = false;
+    }
+
+    function toggleMuFlag(vocabId) {
+      if (!vocabId) return false;
+      const m = ensureMuMastery();
+      const cur = m[vocabId] || { streak: 0, wrongs: 0, lastWrongAt: 0, lastFlaggedAt: 0, flagged: false };
+      const next = !cur.flagged;
+      cur.flagged = next;
+      if (next) {
+        cur.streak = 0;
+        cur.lastFlaggedAt = Date.now();
+      }
+      m[vocabId] = cur;
+      saveState();
+      return next;
+    }
+
+    function findConfusablePair(term) {
+      if (!term) return null;
+      const clean = String(term).toLowerCase().replace(/\([^)]*\)/g, "").trim();
+      const stems = [clean, clean.replace(/s$/, "")].filter((s) => s.length >= 4);
+      for (const cp of D.confusablePairs || []) {
+        const pairLow = (cp.pair || "").toLowerCase();
+        if (stems.some((st) => pairLow.includes(st))) return cp;
+      }
+      return null;
+    }
+
+    function getMuFunnelStats() {
+      const m = ensureMuMastery();
+      const allPool = D.vocab.filter((v) => v.keyword !== "collocation");
+      const redList = [];
+      const wrongList = [];
+      const flaggedList = [];
+      const yellowList = [];
+      const unseenList = [];
+      let green = 0;
+      for (const v of allPool) {
+        const st = m[v.id];
+        const isFlagged = !!(st && st.flagged);
+        const isWrong = !!(st && st.wrongs > 0 && st.streak === 0);
+        if (isFlagged) flaggedList.push(v);
+        if (isWrong) wrongList.push(v);
+
+        if (isFlagged || isWrong) {
+          redList.push(v);
+        } else if (!st || (st.streak === 0 && st.wrongs === 0)) {
+          unseenList.push(v);
+        } else if (st.streak >= 2) {
+          green++;
+        } else if (st.streak === 1) {
+          yellowList.push(v);
+        } else {
+          unseenList.push(v);
+        }
+      }
+      return {
+        total: allPool.length,
+        green,
+        yellow: yellowList.length,
+        red: redList.length,
+        wrongCount: wrongList.length,
+        flaggedCount: flaggedList.length,
+        unseen: unseenList.length,
+        redList,
+        wrongList,
+        flaggedList,
+        yellowList,
+        unseenList,
+        allPool,
+      };
+    }
+
+    const ANCHOR_STOP = new Set([
+      "that", "with", "from", "into", "more", "less", "than", "this",
+      "have", "been", "they", "their", "your", "what", "when", "where",
+      "which", "used", "make", "made", "such", "other", "some", "each",
+      "only", "also", "very", "most", "many", "about", "over", "between",
+    ]);
+
+    function renderDefWithAnchor(defText, keyword, forceOn = false) {
+      if ((!p1.muAnchor && !forceOn) || !keyword) return esc(defText);
+      const rawPhrases = String(keyword)
+        .split(/[/+,;()]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 3);
+      if (!rawPhrases.length) return esc(defText);
+
+      const lower = defText.toLowerCase();
+      const intervals = [];
+
+      function addMatches(term) {
+        const needle = term.toLowerCase();
+        if (!needle) return;
+        let pos = 0;
+        while (pos < lower.length) {
+          const idx = lower.indexOf(needle, pos);
+          if (idx === -1) break;
+          intervals.push([idx, idx + needle.length]);
+          pos = idx + needle.length;
+        }
+      }
+
+      for (const ph of rawPhrases) {
+        const before = intervals.length;
+        addMatches(ph);
+        if (intervals.length === before) {
+          const words = ph.split(/\s+/).filter((w) => w.length >= 4 && !ANCHOR_STOP.has(w.toLowerCase()));
+          for (const w of words) addMatches(w);
+        }
+      }
+
+      if (!intervals.length) return esc(defText);
+      intervals.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const merged = [intervals[0]];
+      for (let i = 1; i < intervals.length; i++) {
+        const prev = merged[merged.length - 1];
+        const cur = intervals[i];
+        if (cur[0] <= prev[1]) prev[1] = Math.max(prev[1], cur[1]);
+        else merged.push(cur);
+      }
+
+      let out = "";
+      let cursor = 0;
+      for (const [s, e] of merged) {
+        if (s > cursor) out += esc(defText.slice(cursor, s));
+        out += `<mark class="mu-anchor">${esc(defText.slice(s, e))}</mark>`;
+        cursor = e;
+      }
+      if (cursor < defText.length) out += esc(defText.slice(cursor));
+      return out;
+    }
+
+    function generateSmartMatchup() {
+      const stats = getMuFunnelStats();
+      const m = ensureMuMastery();
+      const picked = [];
+      const used = new Set();
+
+      function pushItem(v) {
+        if (picked.length >= 5 || used.has(v.id)) return;
+        used.add(v.id);
+        picked.push(v);
+      }
+
+      if (p1.muSmartFilter === "wrong" && stats.wrongList.length > 0) {
+        for (const v of shuffle(stats.wrongList)) pushItem(v);
+      } else if (p1.muSmartFilter === "flagged" && stats.flaggedList.length > 0) {
+        for (const v of shuffle(stats.flaggedList)) pushItem(v);
+      } else {
+        p1.muSmartFilter = "all";
+        const sortedRed = shuffle(stats.redList).sort((a, b) => {
+          const ta = Math.max(m[a.id]?.lastWrongAt || 0, m[a.id]?.lastFlaggedAt || 0);
+          const tb = Math.max(m[b.id]?.lastWrongAt || 0, m[b.id]?.lastFlaggedAt || 0);
+          return tb - ta;
+        });
+        for (const v of sortedRed) pushItem(v);
+
+        const lastSet = new Set(p1.muLastSmartIds || []);
+        const freshYellow = shuffle(stats.yellowList.filter((v) => !lastSet.has(v.id)));
+        const repeatYellow = shuffle(stats.yellowList.filter((v) => lastSet.has(v.id)));
+        for (const v of [...freshYellow, ...repeatYellow]) pushItem(v);
+
+        const unitRank = new Map(UNITS_ORDER.map((u, idx) => [u, idx]));
+        const sortedUnseen = [...stats.unseenList].sort((a, b) => {
+          const coreDiff = (b.coreBook ? 1 : 0) - (a.coreBook ? 1 : 0);
+          if (coreDiff !== 0) return coreDiff;
+          return (unitRank.get(a.unit) ?? 99) - (unitRank.get(b.unit) ?? 99);
+        });
+        for (const v of sortedUnseen) pushItem(v);
+
+        if (picked.length < 5) {
+          for (const v of shuffle(stats.allPool)) pushItem(v);
+        }
+      }
+
+      const letters = ["A", "B", "C", "D", "E"].slice(0, picked.length);
+      const defs = shuffle(picked.map((t) => ({ id: t.id, text: t.definition })));
+      const map = {};
+      defs.forEach((d, i) => (map[d.id] = letters[i]));
+
+      const smartTitle =
+        p1.muSmartFilter === "wrong"
+          ? "Nhịp chỉ ôn câu sai"
+          : p1.muSmartFilter === "flagged"
+            ? "Nhịp chỉ ôn câu đã ghim"
+            : "Nhịp 5 câu thông minh";
+
+      p1.muSmartData = {
+        title: smartTitle,
+        items: picked.map((t, i) => ({
+          num: i + 1,
+          term: t.term,
+          vocabId: t.id,
+          unit: t.unit,
+          bookPage: t.bookPage,
+          keyword: t.keyword,
+          vi: t.vi,
+          answer: map[t.id],
+        })),
+        definitions: defs.map((d, i) => ({ letter: letters[i], text: d.text })),
+      };
+      p1.muLastSmartIds = picked.map((t) => t.id);
+      resetMuRoundUi();
+    }
+
+    function getActiveMatchupData() {
+      if (p1.muMode === "smart") {
+        return p1.muSmartData;
+      }
+      if (p1.muMode === "orig") {
+        return p1.muOrigShuffled[p1.muOrigIdx] || D.part1.matchupSets[p1.muOrigIdx];
+      }
+      return p1.muGenData;
+    }
+
+    function generateMatchupTable() {
+      const n = Math.min(15, Math.max(5, p1.count));
+      const terms = pickTermsWeighted(n);
+      const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+      const defs = shuffle(terms.map((t) => ({ id: t.id, text: t.definition })));
+      const map = {};
+      defs.forEach((d, i) => (map[d.id] = letters[i]));
+      p1.muGenData = {
+        items: terms.map((t, i) => ({ num: i + 1, term: t.term, vocabId: t.id, unit: t.unit, bookPage: t.bookPage, keyword: t.keyword, vi: t.vi, answer: map[t.id] })),
+        definitions: defs.map((d, i) => ({ letter: letters[i], text: d.text })),
+      };
+      resetMuRoundUi();
+    }
+
+    function startArena() {
+      clearInterval(p1.arenaTimerId);
+      const n = Math.min(8, Math.max(5, p1.count === 5 ? 5 : 6));
+      const pairs = pickTermsWeighted(n);
+      p1.arenaPairs = pairs;
+      p1.arenaTerms = shuffle(pairs.map((x) => ({ id: x.id, term: x.term, unit: x.unit, bookPage: x.bookPage })));
+      p1.arenaDefs = shuffle(pairs.map((x) => ({ id: x.id, text: x.definition, kw: x.keyword })));
+      p1.arenaPickTerm = null;
+      p1.arenaPickDef = null;
+      p1.arenaMatched = {};
+      p1.arenaWrongPair = null;
+      p1.arenaCombo = 0;
+      p1.arenaErrors = 0;
+      p1.arenaSec = 0;
+      p1.arenaTimerId = setInterval(() => {
+        if (Object.keys(p1.arenaMatched).length < p1.arenaPairs.length && getState().tab === "part1" && p1.sub === "matchup" && p1.muMode === "arena") {
+          p1.arenaSec++;
+          const el = document.getElementById("arena-clock");
+          if (el) el.textContent = `${p1.arenaSec}s`;
+        }
+      }, 1000);
+    }
+
+    function generateGaps() {
+      const terms = pickTermsWeighted(p1.count);
+      const extra = p1.difficulty === "trap" ? pickDistractors(terms[0], D.vocab, 2).map((x) => x.term) : [];
+      p1.gapGenData = {
+        wordBox: shuffle([...terms.map((t) => t.term), ...extra]),
+        items: terms.map((t, i) => ({ num: i + 1, vocabId: t.id, prompt: t.clozePrompt, answer: t.term, keyword: t.keyword, vi: t.vi })),
+      };
+      p1.gapAns = {};
+      p1.gapChecked = false;
+      p1.activeGapNum = null;
+    }
+
+    function generateAbcd() {
+      const terms = pickTermsWeighted(p1.count);
+      const allPool = D.vocab.filter((v) => v.keyword !== "collocation");
+      p1.abcdGenItems = terms.map((t, i) => {
+        const opts = shuffle([t, ...pickDistractors(t, allPool, 3)]);
+        const letters = ["A", "B", "C", "D"];
+        const options = {};
+        let ans = "A";
+        let question = t.definition;
+        if (p1.abcdDir === "term2def") {
+          question = `What is the definition of "${t.term}"?`;
+          opts.forEach((o, idx) => {
+            options[letters[idx]] = o.definition;
+            if (o.id === t.id) ans = letters[idx];
+          });
+        } else if (p1.abcdDir === "kw2term") {
+          question = `Từ khóa bắt nhanh 2 giây: "${t.keyword}" (${t.vi})`;
+          opts.forEach((o, idx) => {
+            options[letters[idx]] = o.term;
+            if (o.id === t.id) ans = letters[idx];
+          });
+        } else {
+          opts.forEach((o, idx) => {
+            options[letters[idx]] = o.term;
+            if (o.id === t.id) ans = letters[idx];
+          });
+        }
+        return { num: i + 1, vocabId: t.id, question, options, answer: ans, keyword: t.keyword, vi: t.vi, term: t.term };
+      });
+      p1.abcdAns = {};
+      p1.abcdChecked = false;
+      p1.rapidIdx = 0;
+      p1.rapidPicked = null;
+      p1.rapidScore = 0;
+    }
+
+    function startDuel() {
+      p1.duelItems = shuffle(D.part1.trapDuelItems);
+      p1.duelIdx = 0;
+      p1.duelPicked = null;
+      p1.duelScore = 0;
+    }
+
+    function startTyping() {
+      p1.typeItems = pickTermsWeighted(p1.count);
+      p1.typeIdx = 0;
+      p1.typeInput = "";
+      p1.typeHintLen = 0;
+      p1.typeChecked = false;
+      p1.typeCorrect = false;
+      p1.typeScore = 0;
+    }
+
+    // --- RENDERERS ---
+    function renderTopDashboard() {
+      const s = ensureStats();
+      const st = s.part1Stats;
+      const acc = st.totalAnswered ? Math.round((st.totalCorrect / st.totalAnswered) * 100) : 0;
+      const now = Date.now();
+      const dueCount = D.vocab.filter((v) => v.keyword !== "collocation" && (!s.srs[v.id] || s.srs[v.id].box <= 1 || s.srs[v.id].dueAt <= now)).length;
+
+      const unitPills = UNITS_ORDER.map((u) => {
+        const uTerms = D.vocab.filter((v) => v.unit === u && v.keyword !== "collocation");
+        const mastered = uTerms.filter((v) => s.vocabMastered[v.id] || (s.srs[v.id] && s.srs[v.id].box >= 2)).length;
+        const pct = uTerms.length ? Math.round((mastered / uTerms.length) * 100) : 0;
+        const cls = pct >= 80 ? "unit-pill high" : pct >= 40 ? "unit-pill mid" : "unit-pill low";
+        return `<button type="button" class="${cls} ${p1.scope === String(u) ? "selected" : ""}" data-p1-scope="${u}" title="Lọc theo Unit ${u}">U${u} · ${pct}%</button>`;
+      }).join("");
+
+      return `
+        <div class="p1-master-bar">
+          <div class="p1-stat-chips">
+            <span class="badge badge-done">Chính xác: ${acc}% (${st.totalCorrect}/${st.totalAnswered})</span>
+            <span class="streak-pill">🔥 Chuỗi: ${st.streak} (Kỷ lục: ${st.bestStreak})</span>
+            <span class="badge badge-warn">SM-2 cần ôn: ${dueCount}</span>
+          </div>
+          <div class="p1-heatmap">${unitPills}</div>
+          <div class="p1-toolbar">
+            <select class="select" id="p1-scope-sel" style="max-width:220px;">
+              <option value="all" ${p1.scope === "all" ? "selected" : ""}>Tất cả 10 Units (Ưu tiên 30% MKT)</option>
+              <option value="marketing" ${p1.scope === "marketing" ? "selected" : ""}>Cụm Marketing (U11, U12, U13)</option>
+              <option value="management" ${p1.scope === "management" ? "selected" : ""}>Cụm Management (U1, U4, U5)</option>
+              <option value="production" ${p1.scope === "production" ? "selected" : ""}>Cụm Production (U7–U10)</option>
+              <option value="due" ${p1.scope === "due" ? "selected" : ""}>Chế độ SM-2 (Từ yếu &amp; đến hạn)</option>
+              ${UNITS_ORDER.map((u) => `<option value="${u}" ${p1.scope === String(u) ? "selected" : ""}>Riêng Unit ${u}</option>`).join("")}
+            </select>
+            <select class="select" id="p1-count-sel" style="max-width:120px;">
+              ${[5, 10, 15, 20].map((c) => `<option value="${c}" ${p1.count === c ? "selected" : ""}>${c} câu</option>`).join("")}
+            </select>
+            <select class="select" id="p1-diff-sel" style="max-width:165px;">
+              <option value="standard" ${p1.difficulty === "standard" ? "selected" : ""}>Độ khó: Chuẩn sách</option>
+              <option value="trap" ${p1.difficulty === "trap" ? "selected" : ""}>Độ khó: Nâng cao</option>
+            </select>
+            <button type="button" class="btn btn-sm ${!p1.includeExtended ? "btn-done" : ""}" id="p1-ext-toggle" title="Bật/tắt từ mở rộng ngoài bảng Match-up chính">
+              ${!p1.includeExtended ? "📖 Chỉ từ cốt lõi" : "+ Gồm từ mở rộng"}
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderExamMode() {
+      if (!p1.examData) generateExam30();
+      const ex = p1.examData;
+      const letters = ex.matchup.definitions.map((d) => d.letter);
+      let scoreA = 0;
+      let scoreB = 0;
+      if (p1.examChecked) {
+        ex.matchup.items.forEach((it) => {
+          if (p1.examMuAns[it.num] === it.answer) scoreA += 0.3;
+        });
+        if (ex.partBType === "gaps") {
+          ex.gapItems.forEach((it) => {
+            if ((p1.examBAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase()) scoreB += 0.3;
+          });
+        } else {
+          ex.abcdItems.forEach((it) => {
+            if (p1.examBAns[it.num] === it.answer) scoreB += 0.3;
+          });
+        }
+      }
+      const total = Math.round((scoreA + scoreB) * 100) / 100;
+      const m = Math.floor(p1.examTimerSec / 60);
+      const sec = p1.examTimerSec % 60;
+      const clockStr = `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+      const hist = ensureStats().part1Stats.history.slice(-5).reverse();
+
+      return `
+        <div class="exam-timer-bar">
+          <div><strong>Đề Thi Part I Chuẩn ĐHTN (10 câu · 3.00 điểm)</strong> · <span class="badge">${p1.difficulty === "trap" ? "Nâng cao" : "Chuẩn sách"}</span></div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="timer-clock" id="p1-exam-clock">${clockStr}</span>
+            <button type="button" class="btn btn-sm" id="p1-ex-timer-toggle">${p1.examTimerRunning ? "Tạm dừng" : "Bấm giờ 15p"}</button>
+            <button type="button" class="btn btn-sm btn-primary" id="p1-ex-new">↻ Sinh đề mới ngay</button>
+          </div>
+        </div>
+
+        <h4>A. Match-up (5 câu · 1.50đ)</h4>
+        <div class="table-wrap" style="margin-bottom:14px;">
+          <table>
+            <thead><tr><th>Term</th><th style="width:105px;">Chọn</th><th>Definition (A–E)</th></tr></thead>
+            <tbody>
+              ${ex.matchup.items
+                .map((it, idx) => {
+                  const def = ex.matchup.definitions[idx];
+                  const val = p1.examMuAns[it.num] || "";
+                  const ok = p1.examChecked && val === it.answer;
+                  const bad = p1.examChecked && val !== it.answer;
+                  return `
+                    <tr>
+                      <td><strong>${it.num}. ${esc(it.term)}</strong></td>
+                      <td>
+                        <select class="select" data-p1-ex-mu="${it.num}" ${p1.examChecked ? "disabled" : ""}>
+                          <option value="">--</option>
+                          ${letters.map((l) => `<option value="${l}" ${val === l ? "selected" : ""}>${l}</option>`).join("")}
+                        </select>
+                        ${ok ? '<span class="badge badge-done">✓</span>' : ""}
+                        ${bad ? `<span class="badge badge-error">${it.answer}</span>` : ""}
+                      </td>
+                      <td><strong>${def.letter}.</strong> ${esc(def.text)}</td>
+                    </tr>
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <h4>B. ${ex.partBType === "gaps" ? "Fill in the Gaps (5 câu · 1.50đ)" : "Multiple Choices ABCD (5 câu · 1.50đ)"}</h4>
+        ${
+          ex.partBType === "gaps"
+            ? `
+              <div class="alert" style="margin-bottom:10px;">
+                <strong>Word Box:</strong> ${ex.wordBox.map((w) => `<button type="button" class="word-chip" data-p1-ex-chip="${esc(w)}">${esc(w)}</button>`).join("")}
+              </div>
+              ${ex.gapItems
+                .map((it) => {
+                  const val = p1.examBAns[it.num] || "";
+                  const ok = p1.examChecked && val.trim().toLowerCase() === it.answer.toLowerCase();
+                  const bad = p1.examChecked && !ok;
+                  return `
+                    <div class="q-block">
+                      <div><strong>Câu ${it.num}:</strong> ${esc(it.prompt)}</div>
+                      <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                        <input type="text" class="input" style="max-width:260px;" data-p1-ex-gap="${it.num}" value="${esc(val)}" ${p1.examChecked ? "disabled" : ""} />
+                        ${ok ? '<span class="badge badge-done">✓ Chính xác</span>' : ""}
+                        ${bad ? `<span class="badge badge-error">Đáp án: ${esc(it.answer)}</span>` : ""}
+                        ${p1.examChecked ? `<span class="kw-pill">${esc(it.keyword)} (${esc(it.vi)})</span>` : ""}
+                      </div>
+                    </div>
+                  `;
+                })
+                .join("")}
+            `
+            : ex.abcdItems
+                .map((it) => {
+                  const picked = p1.examBAns[it.num];
+                  return `
+                    <div class="q-block">
+                      <div><strong>Câu ${it.num}:</strong> ${esc(it.question)}</div>
+                      <div class="option-list" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                        ${Object.entries(it.options)
+                          .map(([k, txt]) => {
+                            let cls = "option-btn";
+                            if (p1.examChecked) {
+                              if (k === it.answer) cls += " correct";
+                              else if (k === picked) cls += " wrong";
+                            } else if (picked === k) cls += " selected";
+                            return `<button type="button" class="${cls}" data-p1-ex-abcd="${it.num}" data-opt="${k}" ${p1.examChecked ? "disabled" : ""}><strong>${k}.</strong> ${esc(txt)}</button>`;
+                          })
+                          .join("")}
+                      </div>
+                      ${p1.examChecked ? `<div style="margin-top:6px;"><span class="kw-pill">${esc(it.keyword)} (${esc(it.vi)})</span></div>` : ""}
+                    </div>
+                  `;
+                })
+                .join("")
+        }
+
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
+          <button type="button" class="btn btn-primary" id="p1-ex-check" ${p1.examChecked ? "disabled" : ""}>Chấm điểm Part I (3.00đ)</button>
+          ${p1.examChecked ? `<span class="badge badge-done" style="font-size:0.95rem;">Điểm: ${total.toFixed(2)} / 3.00đ</span>` : ""}
+          ${p1.examChecked ? `<button type="button" class="btn" id="p1-ex-new2">Làm đề tiếp theo →</button>` : ""}
+        </div>
+
+        ${
+          hist.length
+            ? `<div class="alert" style="margin-top:14px;"><strong>5 lượt thi thử Part I gần nhất:</strong> ${hist.map((h) => `<span class="badge">${h.score.toFixed(2)}đ</span>`).join(" ")}</div>`
+            : ""
+        }
+      `;
+    }
+
+    function renderMatchupMode() {
+      const totalOrig = D.part1.matchupSets.reduce((a, s) => a + s.items.length, 0);
+      const subBar = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
+          <button type="button" class="btn btn-sm ${p1.muMode === "smart" ? "btn-primary" : ""}" data-p1-mumode="smart">🎯 Luyện Thông Minh (5 câu)</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "orig" ? "btn-primary" : ""}" data-p1-mumode="orig">${D.part1.matchupSets.length} Bảng Full (${totalOrig} câu)</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "gen" ? "btn-primary" : ""}" data-p1-mumode="gen">Sinh bảng ngẫu nhiên (∞)</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "arena" ? "btn-primary" : ""}" data-p1-mumode="arena">⚡ Đấu Nối Thẻ Tương Tác</button>
+          ${
+            p1.muMode !== "arena"
+              ? `<button type="button" class="btn btn-sm ${p1.muAnchor ? "btn-primary" : ""}" id="p1-mu-anchor-toggle" title="Bôi vàng 1–2 từ khóa neo trong định nghĩa để quét nhanh">🔦 Soi từ khóa neo: ${p1.muAnchor ? "Đang Bật" : "Tắt"}</button>
+                 <button type="button" class="btn btn-sm ${p1.muInstant ? "btn-done" : ""}" id="p1-mu-instant-toggle" title="Bật để chọn xong 1 câu biết đúng/sai ngay">⚡ Chấm ngay từng câu: ${p1.muInstant ? "Đang Bật" : "Tắt"}</button>`
+              : ""
+          }
+        </div>
+      `;
+
+      if (p1.muMode === "arena") {
+        if (!p1.arenaPairs.length) startArena();
+        const doneCount = Object.keys(p1.arenaMatched).length;
+        const finished = doneCount === p1.arenaPairs.length;
+        return `
+          ${subBar}
+          <div class="exam-timer-bar">
+            <div><strong>Đấu Nối Thẻ (${doneCount}/${p1.arenaPairs.length} cặp)</strong> · Combo: <span class="streak-pill">${p1.arenaCombo}</span> · Lỗi: ${p1.arenaErrors}</div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span class="timer-clock" id="arena-clock">${p1.arenaSec}s</span>
+              <button type="button" class="btn btn-sm btn-primary" id="p1-arena-new">↻ Ván mới</button>
+            </div>
+          </div>
+          ${finished ? `<div class="alert alert-done" style="margin-bottom:12px;">🎉 Hoàn thành trong <strong>${p1.arenaSec}s</strong> với ${p1.arenaErrors} lỗi! Bấm "Ván mới" để luyện tiếp.</div>` : ""}
+          <div class="match-arena">
+            <div class="match-col">
+              ${p1.arenaTerms
+                .map((t) => {
+                  const matched = !!p1.arenaMatched[t.id];
+                  const sel = p1.arenaPickTerm === t.id;
+                  const wrong = p1.arenaWrongPair && p1.arenaWrongPair.t === t.id;
+                  return `<button type="button" class="match-tile ${matched ? "matched" : ""} ${sel ? "selected" : ""} ${wrong ? "wrong" : ""}" data-arena-term="${esc(t.id)}" ${matched ? "disabled" : ""}><strong>${esc(t.term)}</strong></button>`;
+                })
+                .join("")}
+            </div>
+            <div class="match-col">
+              ${p1.arenaDefs
+                .map((d) => {
+                  const matched = !!p1.arenaMatched[d.id];
+                  const sel = p1.arenaPickDef === d.id;
+                  const wrong = p1.arenaWrongPair && p1.arenaWrongPair.d === d.id;
+                  return `<button type="button" class="match-tile ${matched ? "matched" : ""} ${sel ? "selected" : ""} ${wrong ? "wrong" : ""}" data-arena-def="${esc(d.id)}" ${matched ? "disabled" : ""}>${esc(d.text)}</button>`;
+                })
+                .join("")}
+            </div>
+          </div>
+        `;
+      }
+
+      if (p1.muMode === "smart" && !p1.muSmartData) generateSmartMatchup();
+      if (p1.muMode === "gen" && !p1.muGenData) generateMatchupTable();
+      const data = getActiveMatchupData();
+      const letters = data.definitions.map((d) => d.letter);
+      let okCount = 0;
+      if (p1.muChecked) data.items.forEach((it) => { if (p1.muAns[it.num] === it.answer) okCount++; });
+      const allAnswered = data.items.every((it) => !!p1.muAns[it.num]);
+
+      let modeHeader = "";
+      if (p1.muMode === "smart") {
+        const fs = getMuFunnelStats();
+        const pGreen = Math.round((fs.green / fs.total) * 100);
+        const pYellow = Math.round((fs.yellow / fs.total) * 100);
+        const pRed = Math.round((fs.red / fs.total) * 100);
+        modeHeader = `
+          <div class="mu-funnel-card">
+            <div class="mu-funnel-top">
+              <div>
+                <strong>Phễu ôn 115 câu (5 câu/nhịp)</strong>
+                ${fs.green === fs.total ? '<span class="badge badge-done" style="margin-left:6px;">🎉 Đã chắc 100%!</span>' : ""}
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn btn-sm ${p1.muPreviewOpen ? "btn-primary" : ""}" id="p1-mu-preview-toggle">Xem trước</button>
+                ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "wrong" ? "btn-primary" : ""}" id="p1-mu-wrong-only">Chỉ ôn câu sai (${fs.wrongCount})</button>` : ""}
+                ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "flagged" ? "btn-primary" : ""}" id="p1-mu-flag-only">📌 Chỉ ôn đã ghim (${fs.flaggedCount})</button>` : ""}
+                <button type="button" class="btn btn-sm" id="p1-mu-reset-funnel" title="Đặt lại tiến độ phễu">↺ Reset phễu</button>
+              </div>
+            </div>
+            <div class="mu-funnel-bar" aria-label="Tiến độ phễu 115 câu">
+              <div class="mu-funnel-seg-green" style="width:${pGreen}%"></div>
+              <div class="mu-funnel-seg-yellow" style="width:${pYellow}%"></div>
+              <div class="mu-funnel-seg-red" style="width:${pRed}%"></div>
+            </div>
+            <div class="mu-funnel-badges">
+              <span class="badge badge-done">✓ Chắc 100%: ${fs.green}/${fs.total}</span>
+              <span class="badge badge-warn">◐ Đang nhớ (1/2): ${fs.yellow}</span>
+              <span class="badge badge-error">✕ Sai: ${fs.wrongCount}</span>
+              <span class="badge">📌 Cần ôn: ${fs.flaggedCount}</span>
+              <span class="badge">Chưa học: ${fs.unseen}</span>
+            </div>
+            ${
+              p1.muPreviewOpen
+                ? `<div class="mu-preview-card">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                      <strong>Xem nhanh 5 từ:</strong>
+                      <button type="button" class="btn btn-sm btn-primary" id="p1-mu-preview-close">✓ Ẩn đi &amp; Nối ngay!</button>
+                    </div>
+                    ${data.items.map((it) => `<div><strong>${it.num}. ${esc(it.term)}</strong>${it.vi ? ` — <em>${esc(it.vi)}</em>` : ""}${it.keyword ? ` · Neo: <mark class="mu-anchor">${esc(it.keyword)}</mark>` : ""}</div>`).join("")}
+                  </div>`
+                : ""
+            }
+          </div>
+        `;
+      } else if (p1.muMode === "orig") {
+        modeHeader = `
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">${D.part1.matchupSets.map((s, i) => `<button type="button" class="btn btn-sm ${p1.muOrigIdx === i ? "btn-primary" : ""}" data-p1-muorig="${i}">${esc(s.shortLabel || `Bảng ${i + 1} (${s.items.length})`)}</button>`).join("")}</div>
+          <div style="font-weight:600;margin-bottom:10px;color:var(--text-muted);">${esc(data.title || "")}</div>
+        `;
+      } else {
+        modeHeader = `<div style="margin-bottom:12px;"><button type="button" class="btn btn-sm btn-primary" id="p1-mu-regen">↻ Sinh bảng mới (${p1.muGenData.items.length} cặp)</button></div>`;
+      }
+
+      return `
+        ${subBar}
+        ${modeHeader}
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Thuật ngữ</th><th style="width:110px;">Chọn</th><th>Định nghĩa</th></tr></thead>
+            <tbody>
+              ${data.items
+                .map((it, idx) => {
+                  const def = data.definitions[idx];
+                  const defOwner = data.items.find((x) => x.answer === def.letter);
+                  const val = p1.muAns[it.num] || "";
+                  const showFeedback = p1.muChecked || (p1.muInstant && val !== "");
+                  const ok = showFeedback && val === it.answer;
+                  const bad = showFeedback && val !== it.answer;
+                  const mMap = ensureMuMastery();
+                  const isFlagged = !!(it.vocabId && mMap[it.vocabId] && mMap[it.vocabId].flagged);
+                  const isAnalyzed = !!p1.muAnalyzed[it.num];
+                  const correctDef = data.definitions.find((d) => d.letter === it.answer);
+                  const cp = isAnalyzed ? findConfusablePair(it.term) : null;
+                  const confused = bad && val ? data.items.find((x) => x.answer === val) : null;
+                  const contrastRow = bad
+                    ? `<tr class="mu-contrast-row"><td colspan="3">
+                        <div><strong>✓ Đáp án đúng (${it.answer}):</strong> ${esc(it.term)}${it.vi ? ` <em>(${esc(it.vi)})</em>` : ""}${it.keyword ? ` · Neo: <mark class="mu-anchor">${esc(it.keyword)}</mark>` : ""}</div>
+                        ${confused ? `<div style="margin-top:4px;"><strong>✕ Chọn nhầm (${val}):</strong> ${esc(confused.term)}${confused.vi ? ` <em>(${esc(confused.vi)})</em>` : ""}${confused.keyword ? ` · Neo: <mark class="mu-anchor">${esc(confused.keyword)}</mark>` : ""}</div>` : ""}
+                      </td></tr>`
+                    : "";
+                  const analysisRow = showFeedback && isAnalyzed && correctDef
+                    ? `<tr class="mu-analysis-row"><td colspan="3">
+                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                          <strong>🔍 Phân tích: ${esc(it.term)}</strong>
+                          ${it.vi ? `<span>— <em>${esc(it.vi)}</em></span>` : ""}
+                          <button type="button" class="mu-mini-btn" data-speak="${esc(it.term)}">🔊 Nghe</button>
+                        </div>
+                        <div style="margin-top:4px;"><strong>Mẹo chốt 2 giây:</strong> Gặp từ khóa neo ${it.keyword ? `<mark class="mu-anchor">${esc(it.keyword)}</mark>` : "<em>trong định nghĩa</em>"} → chốt ngay <strong>${esc(it.term)}</strong>.</div>
+                        <div style="margin-top:4px;"><strong>Định nghĩa chuẩn (${it.answer}):</strong> ${renderDefWithAnchor(correctDef.text, it.keyword, true)}</div>
+                        ${cp ? `<div style="margin-top:4px;">⚠️ <strong>Cặp dễ nhầm (${esc(cp.pair)}):</strong> ${esc(cp.leftHint)} ⇄ ${esc(cp.rightHint)}</div>` : ""}
+                      </td></tr>`
+                    : "";
+                  const rowTools = showFeedback
+                    ? `<div class="mu-row-tools">
+                        <button type="button" class="mu-mini-btn ${isAnalyzed ? "active" : ""}" data-p1-mu-analyze="${it.num}">🔍 Phân tích</button>
+                        ${it.vocabId ? `<button type="button" class="mu-mini-btn ${isFlagged ? "flagged" : ""}" data-p1-mu-flag="${esc(it.vocabId)}" title="Đánh dấu cần ôn lại">${isFlagged ? "📌 Đã ghim" : "📌 Ôn"}</button>` : ""}
+                      </div>`
+                    : "";
+                  return `
+                    <tr>
+                      <td><strong>${it.num}. ${esc(it.term)}</strong>${rowTools}</td>
+                      <td>
+                        <select class="select" data-p1-mu-q="${it.num}" ${p1.muChecked ? "disabled" : ""}>
+                          <option value="">--</option>
+                          ${letters.map((l) => `<option value="${l}" ${val === l ? "selected" : ""}>${l}</option>`).join("")}
+                        </select>
+                        ${ok ? '<span class="badge badge-done" style="margin-top:4px;">✓ Đúng</span>' : ""}
+                        ${bad ? `<span class="badge badge-error" style="margin-top:4px;">Sai · Đáp án: ${it.answer}</span>` : ""}
+                      </td>
+                      <td><strong>${def.letter}.</strong> ${renderDefWithAnchor(def.text, defOwner?.keyword)}</td>
+                    </tr>
+                    ${contrastRow}
+                    ${analysisRow}
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+        <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="p1-mu-check" ${p1.muChecked ? "disabled" : ""}>Chấm điểm</button>
+          ${p1.muChecked ? `<button type="button" class="btn" id="p1-mu-analyze-all">${data.items.every((it) => p1.muAnalyzed[it.num]) ? "Ẩn phân tích" : "🔍 Phân tích tất cả"}</button>` : ""}
+          ${
+            p1.muMode === "smart"
+              ? `<button type="button" class="btn ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-smart-next">▶ Tiếp 5 câu kế tiếp →</button>`
+              : `<button type="button" class="btn" id="p1-mu-reset">🔀 Làm lại (Xáo trộn)</button>`
+          }
+          ${p1.muChecked ? `<span class="badge badge-done">Đúng ${okCount} / ${data.items.length}</span>` : ""}
+        </div>
+      `;
+    }
+
+    function renderGapsMode() {
+      if (p1.gapMode === "gen" && !p1.gapGenData) generateGaps();
+      const box = p1.gapMode === "orig" ? D.part1.gapSets[p1.gapOrigIdx] : p1.gapGenData;
+      let okCount = 0;
+      if (p1.gapChecked) {
+        box.items.forEach((it) => {
+          if ((p1.gapAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase()) okCount++;
+        });
+      }
+
+      return `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+          <button type="button" class="btn btn-sm ${p1.gapMode === "orig" ? "btn-primary" : ""}" data-p1-gapmode="orig">Word Box A &amp; B gốc (20 câu)</button>
+          <button type="button" class="btn btn-sm ${p1.gapMode === "gen" ? "btn-primary" : ""}" data-p1-gapmode="gen">Sinh Cloze Vô Hạn (120 từ)</button>
+          ${
+            p1.gapMode === "orig"
+              ? D.part1.gapSets.map((g, i) => `<button type="button" class="btn btn-sm ${p1.gapOrigIdx === i ? "btn-done" : ""}" data-p1-gaporig="${i}">${esc(g.title)}</button>`).join("")
+              : `<button type="button" class="btn btn-sm" id="p1-gap-regen">↻ Sinh bộ Cloze mới</button>`
+          }
+        </div>
+        <div class="alert" style="margin-bottom:12px;">
+          <strong>Word Box (bấm từ để điền nhanh):</strong><br/>
+          <div style="margin-top:6px;">${box.wordBox.map((w) => `<button type="button" class="word-chip" data-p1-gap-chip="${esc(w)}">${esc(w)}</button>`).join("")}</div>
+        </div>
+        ${box.items
+          .map((it) => {
+            const val = p1.gapAns[it.num] || "";
+            const ok = p1.gapChecked && val.trim().toLowerCase() === it.answer.toLowerCase();
+            const bad = p1.gapChecked && !ok;
+            return `
+              <div class="q-block">
+                <div><strong>Câu ${it.num}:</strong> ${esc(it.prompt)}</div>
+                <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                  <input type="text" class="input" style="max-width:260px;" data-p1-gap-in="${it.num}" value="${esc(val)}" placeholder="Nhập hoặc bấm từ trong Word Box..." ${p1.gapChecked ? "disabled" : ""} />
+                  ${ok ? '<span class="badge badge-done">✓ Đúng</span>' : ""}
+                  ${bad ? `<span class="badge badge-error">Đáp án: ${esc(it.answer)}</span>` : ""}
+                </div>
+              </div>
+            `;
+          })
+          .join("")}
+        <div style="display:flex;gap:10px;align-items:center;">
+          <button type="button" class="btn btn-primary" id="p1-gap-check">Chấm điểm</button>
+          <button type="button" class="btn" id="p1-gap-reset">Làm lại</button>
+          ${p1.gapChecked ? `<span class="badge badge-done">Đúng ${okCount} / ${box.items.length}</span>` : ""}
+        </div>
+      `;
+    }
+
+    function renderAbcdMode() {
+      if (p1.abcdMode === "gen" && !p1.abcdGenItems.length) generateAbcd();
+      const items = p1.abcdMode === "orig" ? D.part1.abcdItems : p1.abcdGenItems;
+
+      const controls = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;">
+          <button type="button" class="btn btn-sm ${p1.abcdMode === "orig" ? "btn-primary" : ""}" data-p1-abcdmode="orig">Ngân hàng gốc (${D.part1.abcdItems.length} câu)</button>
+          <button type="button" class="btn btn-sm ${p1.abcdMode === "gen" ? "btn-primary" : ""}" data-p1-abcdmode="gen">Sinh Vô Hạn 3 Chiều</button>
+          ${
+            p1.abcdMode === "gen"
+              ? `
+                <select class="select" id="p1-abcd-dir" style="max-width:210px;">
+                  <option value="def2term" ${p1.abcdDir === "def2term" ? "selected" : ""}>Định nghĩa → Thuật ngữ</option>
+                  <option value="term2def" ${p1.abcdDir === "term2def" ? "selected" : ""}>Thuật ngữ → Định nghĩa</option>
+                  <option value="kw2term" ${p1.abcdDir === "kw2term" ? "selected" : ""}>Từ khóa 2 giây → Thuật ngữ</option>
+                </select>
+                <button type="button" class="btn btn-sm" id="p1-abcd-regen">↻ Sinh bộ mới</button>
+              `
+              : ""
+          }
+          <button type="button" class="btn btn-sm ${p1.abcdView === "rapid" ? "btn-done" : ""}" id="p1-abcd-view-toggle">
+            ${p1.abcdView === "rapid" ? "⚡ Đang ở Luyện Nhanh 1-câu" : "Chuyển sang Luyện Nhanh 1-câu"}
+          </button>
+        </div>
+      `;
+
+      if (p1.abcdView === "rapid") {
+        if (p1.rapidIdx >= items.length) {
+          return `
+            ${controls}
+            <div class="card" style="text-align:center;">
+              <h3 style="margin-top:0;">Hoàn thành lượt Luyện Nhanh!</h3>
+              <p style="font-size:1.35rem;font-weight:700;color:var(--accent);">${p1.rapidScore} / ${items.length} câu đúng</p>
+              <button type="button" class="btn btn-primary" id="p1-rapid-restart">Luyện tiếp lượt mới</button>
+            </div>
+          `;
+        }
+        const cur = items[p1.rapidIdx];
+        const letters = ["A", "B", "C", "D"];
+        return `
+          ${controls}
+          <div class="q-block" style="max-width:740px;margin:0 auto;">
+            <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
+              <span class="badge">Câu ${p1.rapidIdx + 1} / ${items.length}</span>
+              <span class="kbd-hint">Phím tắt: <code>1</code>–<code>4</code> chọn · <code>Enter</code> câu tiếp</span>
+            </div>
+            <p style="font-size:1.08rem;font-weight:600;margin-top:0;">${esc(cur.question)}</p>
+            <div class="option-list">
+              ${letters
+                .map((k, idx) => {
+                  if (!cur.options[k]) return "";
+                  let cls = "option-btn";
+                  if (p1.rapidPicked) {
+                    if (k === cur.answer) cls += " correct";
+                    else if (k === p1.rapidPicked) cls += " wrong";
+                  }
+                  return `<button type="button" class="${cls}" data-p1-rapid-pick="${k}" ${p1.rapidPicked ? "disabled" : ""}><strong>[${idx + 1}] ${k}.</strong> ${esc(cur.options[k])}</button>`;
+                })
+                .join("")}
+            </div>
+            ${
+              p1.rapidPicked
+                ? `
+                  <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                    <span>${cur.keyword ? `Từ khóa: <span class="kw-pill">${esc(cur.keyword)}</span>` : ""}</span>
+                    <button type="button" class="btn btn-primary" id="p1-rapid-next">Câu tiếp theo →</button>
+                  </div>
+                `
+                : ""
+            }
+          </div>
+        `;
+      }
+
+      let okCount = 0;
+      if (p1.abcdChecked) items.forEach((it) => { if (p1.abcdAns[it.num] === it.answer) okCount++; });
+      return `
+        ${controls}
+        ${items
+          .map((it) => {
+            const picked = p1.abcdAns[it.num];
+            return `
+              <div class="q-block">
+                <div><strong>Câu ${it.num}:</strong> ${esc(it.question)}</div>
+                <div class="option-list" style="grid-template-columns:repeat(2,minmax(0,1fr));">
+                  ${Object.entries(it.options)
+                    .map(([k, txt]) => {
+                      let cls = "option-btn";
+                      if (p1.abcdChecked) {
+                        if (k === it.answer) cls += " correct";
+                        else if (k === picked) cls += " wrong";
+                      } else if (picked === k) cls += " selected";
+                      return `<button type="button" class="${cls}" data-p1-abcd-q="${it.num}" data-opt="${k}" ${p1.abcdChecked ? "disabled" : ""}><strong>${k}.</strong> ${esc(txt)}</button>`;
+                    })
+                    .join("")}
+                </div>
+              </div>
+            `;
+          })
+          .join("")}
+        <div style="display:flex;gap:10px;align-items:center;">
+          <button type="button" class="btn btn-primary" id="p1-abcd-check">Chấm điểm (${items.length} câu)</button>
+          <button type="button" class="btn" id="p1-abcd-reset">Làm lại</button>
+          ${p1.abcdChecked ? `<span class="badge badge-done">Đúng ${okCount} / ${items.length}</span>` : ""}
+        </div>
+      `;
+    }
+
+    function renderDuelMode() {
+      if (!p1.duelItems.length) startDuel();
+      if (p1.duelIdx >= p1.duelItems.length) {
+        return `
+          <div class="card" style="text-align:center;">
+            <h3 style="margin-top:0;">Hoàn thành Luyện 10 Cặp Từ Dễ Nhầm!</h3>
+            <p style="font-size:1.3rem;font-weight:700;color:var(--accent);">${p1.duelScore} / ${p1.duelItems.length} câu chính xác</p>
+            <button type="button" class="btn btn-primary" id="p1-duel-restart">Chơi vòng mới (xáo trộn)</button>
+          </div>
+        `;
+      }
+      const cur = p1.duelItems[p1.duelIdx];
+      return `
+        <div style="max-width:740px;margin:0 auto;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
+            <span class="badge">Cặp dễ nhầm ${p1.duelIdx + 1} / ${p1.duelItems.length} · ${esc(cur.pair)}</span>
+            <span class="badge badge-done">Đúng: ${p1.duelScore}</span>
+          </div>
+          <div class="q-block">
+            <p style="font-size:1.08rem;font-weight:600;margin-top:0;">${esc(cur.prompt)}</p>
+            <div class="duel-grid">
+              ${cur.options
+                .map((opt) => {
+                  let cls = "duel-card";
+                  if (p1.duelPicked) {
+                    if (opt === cur.answer) cls += " correct";
+                    else if (opt === p1.duelPicked) cls += " wrong";
+                  }
+                  return `<button type="button" class="${cls}" data-duel-pick="${esc(opt)}" ${p1.duelPicked ? "disabled" : ""}>${esc(opt)}</button>`;
+                })
+                .join("")}
+            </div>
+            ${
+              p1.duelPicked
+                ? `
+                  <div class="alert ${p1.duelPicked === cur.answer ? "alert-done" : "alert-error"}" style="margin-top:12px;">
+                    Mẹo phân biệt 1 giây: <span class="kw-pill">${esc(cur.hint)}</span>
+                  </div>
+                  <div style="margin-top:10px;text-align:right;">
+                    <button type="button" class="btn btn-primary" id="p1-duel-next">Câu tiếp theo →</button>
+                  </div>
+                `
+                : ""
+            }
+          </div>
+        </div>
+      `;
+    }
+
+    function renderTypingMode() {
+      if (!p1.typeItems.length) startTyping();
+      if (p1.typeIdx >= p1.typeItems.length) {
+        return `
+          <div class="card" style="text-align:center;">
+            <h3 style="margin-top:0;">Hoàn thành Luyện Gõ Chính Tả!</h3>
+            <p style="font-size:1.3rem;font-weight:700;color:var(--accent);">${p1.typeScore} / ${p1.typeItems.length} từ chính xác</p>
+            <button type="button" class="btn btn-primary" id="p1-type-restart">Sinh bộ từ mới</button>
+          </div>
+        `;
+      }
+      const cur = p1.typeItems[p1.typeIdx];
+      const hintPreview = p1.typeHintLen > 0 ? cur.term.slice(0, p1.typeHintLen) + "…" : "";
+      return `
+        <div class="q-block" style="max-width:680px;margin:0 auto;">
+          <div style="display:flex;justify-content:space-between;margin-bottom:10px;">
+            <span class="badge">Từ ${p1.typeIdx + 1} / ${p1.typeItems.length} · Unit ${cur.unit}</span>
+            <span class="badge badge-done">Đúng: ${p1.typeScore}</span>
+          </div>
+          <div style="font-size:1.1rem;font-weight:700;color:var(--accent);margin-bottom:6px;">${esc(cur.vi)}</div>
+          <div style="margin-bottom:8px;">Từ khóa 2 giây: <span class="kw-pill">${esc(cur.keyword)}</span></div>
+          <p style="margin-top:0;">${esc(cur.definition)}</p>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="p1-type-speak">🔊 Nghe phát âm</button>
+            <button type="button" class="btn btn-sm" id="p1-type-hint">Gợi ý 1 chữ cái ${hintPreview ? `(${esc(hintPreview)})` : ""}</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" class="input" id="p1-type-input" value="${esc(p1.typeInput)}" placeholder="Gõ thuật ngữ tiếng Anh..." ${p1.typeChecked ? "disabled" : ""} />
+            <button type="button" class="btn btn-primary" id="p1-type-check" ${p1.typeChecked ? "disabled" : ""}>Kiểm tra</button>
+          </div>
+          ${
+            p1.typeChecked
+              ? `
+                <div class="alert ${p1.typeCorrect ? "alert-done" : "alert-error"}" style="margin-top:12px;">
+                  ${p1.typeCorrect ? "✓ Chính xác!" : `Chưa đúng. Đáp án chuẩn: <strong>${esc(cur.term)}</strong>`}
+                </div>
+                <div style="margin-top:10px;text-align:right;">
+                  <button type="button" class="btn btn-primary" id="p1-type-next">Từ tiếp theo →</button>
+                </div>
+              `
+              : ""
+          }
+        </div>
+      `;
+    }
+
+    function renderWrongMode() {
+      const s = getState();
+      return `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+          <h3 style="margin:0;">Kho Câu Hay Sai (${s.wrongBank.length} câu) &amp; Ôn SM-2</h3>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-sm btn-primary" id="p1-sm2-drill">⚡ Ôn nhóm từ SM-2 yếu nhất</button>
+            ${s.wrongBank.length ? `<button type="button" class="btn btn-sm" id="p1-wrong-clear-all">Xóa sạch kho</button>` : ""}
+          </div>
+        </div>
+        ${
+          !s.wrongBank.length
+            ? `<div class="alert alert-done">Kho câu sai đang trống — làm tốt lắm!</div>`
+            : s.wrongBank
+                .map(
+                  (w) => `
+                  <div class="q-block" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                    <div>
+                      <span class="badge">${esc(w.kind)}</span>
+                      <div style="margin-top:4px;font-weight:600;">${esc(w.prompt)}</div>
+                      <div style="font-size:0.86rem;color:var(--done);margin-top:4px;">Đáp án: <strong>${esc(w.answer)}</strong> ${w.hint ? `· <span class="kw-pill">${esc(w.hint)}</span>` : ""}</div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-done" data-clear-wrong="${esc(w.id)}">✓ Đã nhớ</button>
+                  </div>
+                `
+                )
+                .join("")
+        }
+      `;
+    }
+
+    function render() {
+      const s = getState();
+      let content = "";
+      if (p1.sub === "exam") content = renderExamMode();
+      else if (p1.sub === "matchup") content = renderMatchupMode();
+      else if (p1.sub === "gaps") content = renderGapsMode();
+      else if (p1.sub === "abcd") content = renderAbcdMode();
+      else if (p1.sub === "duel") content = renderDuelMode();
+      else if (p1.sub === "typing") content = renderTypingMode();
+      else if (p1.sub === "wrong") content = renderWrongMode();
+
+      return `
+        <div class="section-header">
+          <div>
+            <h1 class="section-title">Part I · Vocabulary (3.0đ)</h1>
+          </div>
+        </div>
+        ${renderTopDashboard()}
+        <div class="card">
+          <div class="sub-tabs">
+            <button type="button" class="sub-tab ${p1.sub === "exam" ? "active" : ""}" data-p1sub="exam">Đề 3.0đ</button>
+            <button type="button" class="sub-tab ${p1.sub === "matchup" ? "active" : ""}" data-p1sub="matchup">Match-up</button>
+            <button type="button" class="sub-tab ${p1.sub === "gaps" ? "active" : ""}" data-p1sub="gaps">Fill in Gaps</button>
+            <button type="button" class="sub-tab ${p1.sub === "abcd" ? "active" : ""}" data-p1sub="abcd">ABCD</button>
+            <button type="button" class="sub-tab ${p1.sub === "duel" ? "active" : ""}" data-p1sub="duel">10 Cặp dễ nhầm</button>
+            <button type="button" class="sub-tab ${p1.sub === "typing" ? "active" : ""}" data-p1sub="typing">Gõ chính tả</button>
+            <button type="button" class="sub-tab ${p1.sub === "wrong" ? "active" : ""}" data-p1sub="wrong">Câu sai (${s.wrongBank.length})</button>
+          </div>
+          ${content}
+        </div>
+      `;
+    }
+
+    function openWrongTab() {
+      p1.sub = "wrong";
+    }
+
+    function handleClick(t, reRender) {
+      if (t.matches("[data-p1sub]")) {
+        p1.sub = t.dataset.p1sub;
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-scope]")) {
+        p1.scope = t.dataset.p1Scope === p1.scope ? "all" : t.dataset.p1Scope;
+        p1.examData = null;
+        p1.muGenData = null;
+        p1.gapGenData = null;
+        p1.abcdGenItems = [];
+        p1.typeItems = [];
+        p1.arenaPairs = [];
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-ext-toggle") {
+        p1.includeExtended = !p1.includeExtended;
+        p1.examData = null;
+        p1.muGenData = null;
+        p1.gapGenData = null;
+        p1.abcdGenItems = [];
+        p1.typeItems = [];
+        p1.arenaPairs = [];
+        reRender();
+        return true;
+      }
+      // Exam 3.0đ
+      if (t.id === "p1-ex-new" || t.id === "p1-ex-new2") {
+        generateExam30();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-ex-timer-toggle") {
+        if (p1.examTimerRunning) {
+          clearInterval(p1.examTimerId);
+          p1.examTimerRunning = false;
+        } else {
+          p1.examTimerRunning = true;
+          p1.examTimerId = setInterval(() => {
+            if (p1.examTimerSec > 0) {
+              p1.examTimerSec--;
+              const el = document.getElementById("p1-exam-clock");
+              if (el) {
+                const m = Math.floor(p1.examTimerSec / 60);
+                const s = p1.examTimerSec % 60;
+                el.textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+              }
+            } else {
+              clearInterval(p1.examTimerId);
+              p1.examTimerRunning = false;
+              showToast("Hết 15 phút làm Part I!");
+            }
+          }, 1000);
+        }
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-ex-chip]")) {
+        const empty = p1.examData.gapItems.find((it) => !(p1.examBAns[it.num] || "").trim());
+        const num = p1.activeGapNum || (empty ? empty.num : p1.examData.gapItems[0].num);
+        p1.examBAns[num] = t.dataset.p1ExChip;
+        p1.activeGapNum = null;
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-ex-abcd]")) {
+        p1.examBAns[Number(t.dataset.p1ExAbcd)] = t.dataset.opt;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-ex-check") {
+        p1.examChecked = true;
+        clearInterval(p1.examTimerId);
+        p1.examTimerRunning = false;
+        let sc = 0;
+        p1.examData.matchup.items.forEach((it) => {
+          const ok = p1.examMuAns[it.num] === it.answer;
+          if (ok) sc += 0.3;
+          else addWrongItem({ id: `v-${it.vocabId}`, kind: "Part I Đề 3.0đ", prompt: it.term, answer: it.vi, hint: it.keyword });
+          recordTermResult(it.vocabId, ok);
+        });
+        const bList = p1.examData.partBType === "gaps" ? p1.examData.gapItems : p1.examData.abcdItems;
+        bList.forEach((it) => {
+          const ok =
+            p1.examData.partBType === "gaps"
+              ? (p1.examBAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase()
+              : p1.examBAns[it.num] === it.answer;
+          if (ok) sc += 0.3;
+          else addWrongItem({ id: `v-${it.vocabId}`, kind: "Part I Đề 3.0đ", prompt: it.question || it.prompt, answer: it.answer, hint: it.keyword });
+          recordTermResult(it.vocabId, ok);
+        });
+        const st = ensureStats().part1Stats;
+        st.attempts++;
+        st.history.push({ score: Math.round(sc * 100) / 100, date: new Date().toISOString().slice(0, 10) });
+        saveState();
+        reRender();
+        return true;
+      }
+
+      // Match-up & Arena
+      if (t.matches("[data-p1-mumode]")) {
+        p1.muMode = t.dataset.p1Mumode;
+        if (p1.muMode === "arena" && !p1.arenaPairs.length) startArena();
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-muorig]")) {
+        p1.muOrigIdx = Number(t.dataset.p1Muorig);
+        resetMuRoundUi();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-preview-toggle") {
+        p1.muPreviewOpen = !p1.muPreviewOpen;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-preview-close") {
+        p1.muPreviewOpen = false;
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-mu-analyze]")) {
+        const qNum = Number(t.dataset.p1MuAnalyze);
+        p1.muAnalyzed[qNum] = !p1.muAnalyzed[qNum];
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-mu-flag]")) {
+        const vid = t.dataset.p1MuFlag;
+        const flagged = toggleMuFlag(vid);
+        showToast(flagged ? "📌 Đã đánh dấu cần ôn lại!" : "Đã bỏ ghim ôn.");
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-analyze-all") {
+        const data = getActiveMatchupData();
+        const allOn = data.items.every((it) => p1.muAnalyzed[it.num]);
+        p1.muAnalyzed = {};
+        if (!allOn) data.items.forEach((it) => { p1.muAnalyzed[it.num] = true; });
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-anchor-toggle") {
+        p1.muAnchor = !p1.muAnchor;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-smart-next") {
+        generateSmartMatchup();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-wrong-only") {
+        p1.muSmartFilter = p1.muSmartFilter === "wrong" ? "all" : "wrong";
+        generateSmartMatchup();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-flag-only") {
+        p1.muSmartFilter = p1.muSmartFilter === "flagged" ? "all" : "flagged";
+        generateSmartMatchup();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-reset-funnel") {
+        if (confirm("Đặt lại toàn bộ tiến độ phễu 115 câu?")) {
+          getState().muMastery = {};
+          saveState();
+          p1.muSmartFilter = "all";
+          generateSmartMatchup();
+          reRender();
+        }
+        return true;
+      }
+      if (t.id === "p1-mu-instant-toggle") {
+        p1.muInstant = !p1.muInstant;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-regen") {
+        generateMatchupTable();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-check") {
+        p1.muChecked = true;
+        p1.muPreviewOpen = false;
+        const data = getActiveMatchupData();
+        data.items.forEach((it) => {
+          const ok = p1.muAns[it.num] === it.answer;
+          if (p1.muGraded[it.num]) return;
+          p1.muGraded[it.num] = true;
+          if (it.vocabId) {
+            recordTermResult(it.vocabId, ok);
+            recordMuMastery(it.vocabId, ok);
+          } else {
+            recordGenericStat(ok);
+          }
+          if (!ok) {
+            const def = data.definitions.find((d) => d.letter === it.answer);
+            addWrongItem({ id: `mu-${it.term}`, kind: "Match-up", prompt: it.term, answer: `${it.answer}. ${def ? def.text : ""}`, hint: it.keyword || "" });
+          }
+        });
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-reset") {
+        if (p1.muMode === "smart") {
+          generateSmartMatchup();
+        } else if (p1.muMode === "orig") {
+          buildShuffledOrigSet(p1.muOrigIdx);
+          resetMuRoundUi();
+        } else {
+          generateMatchupTable();
+        }
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-arena-new") {
+        startArena();
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-arena-term]")) {
+        p1.arenaPickTerm = t.dataset.arenaTerm;
+        p1.arenaWrongPair = null;
+        if (p1.arenaPickDef) {
+          if (p1.arenaPickTerm === p1.arenaPickDef) {
+            p1.arenaMatched[p1.arenaPickTerm] = true;
+            p1.arenaCombo++;
+            recordTermResult(p1.arenaPickTerm, true);
+          } else {
+            p1.arenaErrors++;
+            p1.arenaCombo = 0;
+            p1.arenaWrongPair = { t: p1.arenaPickTerm, d: p1.arenaPickDef };
+            recordTermResult(p1.arenaPickTerm, false);
+          }
+          p1.arenaPickTerm = null;
+          p1.arenaPickDef = null;
+        }
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-arena-def]")) {
+        p1.arenaPickDef = t.dataset.arenaDef;
+        p1.arenaWrongPair = null;
+        if (p1.arenaPickTerm) {
+          if (p1.arenaPickTerm === p1.arenaPickDef) {
+            p1.arenaMatched[p1.arenaPickTerm] = true;
+            p1.arenaCombo++;
+            recordTermResult(p1.arenaPickTerm, true);
+          } else {
+            p1.arenaErrors++;
+            p1.arenaCombo = 0;
+            p1.arenaWrongPair = { t: p1.arenaPickTerm, d: p1.arenaPickDef };
+            recordTermResult(p1.arenaPickTerm, false);
+          }
+          p1.arenaPickTerm = null;
+          p1.arenaPickDef = null;
+        }
+        reRender();
+        return true;
+      }
+
+      // Gaps
+      if (t.matches("[data-p1-gapmode]")) {
+        p1.gapMode = t.dataset.p1Gapmode;
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-gaporig]")) {
+        p1.gapOrigIdx = Number(t.dataset.p1Gaporig);
+        p1.gapAns = {};
+        p1.gapChecked = false;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-gap-regen") {
+        generateGaps();
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-gap-chip]")) {
+        const box = p1.gapMode === "orig" ? D.part1.gapSets[p1.gapOrigIdx] : p1.gapGenData;
+        const empty = box.items.find((it) => !(p1.gapAns[it.num] || "").trim());
+        const num = p1.activeGapNum || (empty ? empty.num : box.items[0].num);
+        p1.gapAns[num] = t.dataset.p1GapChip;
+        p1.activeGapNum = null;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-gap-check") {
+        p1.gapChecked = true;
+        const box = p1.gapMode === "orig" ? D.part1.gapSets[p1.gapOrigIdx] : p1.gapGenData;
+        box.items.forEach((it) => {
+          const ok = (p1.gapAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase();
+          if (it.vocabId) recordTermResult(it.vocabId, ok);
+          else recordGenericStat(ok);
+          if (!ok) addWrongItem({ id: `gap-${it.answer}`, kind: "Fill in Gaps", prompt: it.prompt, answer: it.answer, hint: it.keyword || "" });
+        });
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-gap-reset") {
+        p1.gapAns = {};
+        p1.gapChecked = false;
+        reRender();
+        return true;
+      }
+
+      // ABCD
+      if (t.matches("[data-p1-abcdmode]")) {
+        p1.abcdMode = t.dataset.p1Abcdmode;
+        p1.rapidIdx = 0;
+        p1.rapidPicked = null;
+        p1.rapidScore = 0;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-abcd-regen") {
+        generateAbcd();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-abcd-view-toggle") {
+        p1.abcdView = p1.abcdView === "list" ? "rapid" : "list";
+        p1.rapidIdx = 0;
+        p1.rapidPicked = null;
+        p1.rapidScore = 0;
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-abcd-q]")) {
+        p1.abcdAns[Number(t.dataset.p1AbcdQ)] = t.dataset.opt;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-abcd-check") {
+        p1.abcdChecked = true;
+        const items = p1.abcdMode === "orig" ? D.part1.abcdItems : p1.abcdGenItems;
+        items.forEach((it) => {
+          const ok = p1.abcdAns[it.num] === it.answer;
+          if (it.vocabId) recordTermResult(it.vocabId, ok);
+          else recordGenericStat(ok);
+          if (!ok) addWrongItem({ id: `abcd-${it.num}-${it.answer}`, kind: "ABCD", prompt: it.question, answer: `${it.answer}. ${it.options[it.answer]}`, hint: it.keyword || "" });
+        });
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-abcd-reset") {
+        p1.abcdAns = {};
+        p1.abcdChecked = false;
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-rapid-pick]")) {
+        const items = p1.abcdMode === "orig" ? D.part1.abcdItems : p1.abcdGenItems;
+        const cur = items[p1.rapidIdx];
+        p1.rapidPicked = t.dataset.p1RapidPick;
+        const ok = p1.rapidPicked === cur.answer;
+        if (ok) p1.rapidScore++;
+        else addWrongItem({ id: `abcd-${cur.num}-${cur.answer}`, kind: "ABCD", prompt: cur.question, answer: `${cur.answer}. ${cur.options[cur.answer]}`, hint: cur.keyword || "" });
+        if (cur.vocabId) recordTermResult(cur.vocabId, ok);
+        else recordGenericStat(ok);
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-rapid-next") {
+        p1.rapidIdx++;
+        p1.rapidPicked = null;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-rapid-restart") {
+        if (p1.abcdMode === "gen") generateAbcd();
+        p1.rapidIdx = 0;
+        p1.rapidPicked = null;
+        p1.rapidScore = 0;
+        reRender();
+        return true;
+      }
+
+      // Duel
+      if (t.matches("[data-duel-pick]")) {
+        const cur = p1.duelItems[p1.duelIdx];
+        p1.duelPicked = t.dataset.duelPick;
+        const ok = p1.duelPicked === cur.answer;
+        if (ok) p1.duelScore++;
+        else addWrongItem({ id: `duel-${cur.id}`, kind: "Cặp dễ nhầm", prompt: cur.prompt, answer: cur.answer, hint: cur.hint });
+        recordGenericStat(ok);
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-duel-next") {
+        p1.duelIdx++;
+        p1.duelPicked = null;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-duel-restart") {
+        startDuel();
+        reRender();
+        return true;
+      }
+
+      // Typing
+      if (t.id === "p1-type-speak") {
+        speakEn(p1.typeItems[p1.typeIdx].term);
+        return true;
+      }
+      if (t.id === "p1-type-hint") {
+        p1.typeHintLen++;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-type-check") {
+        const cur = p1.typeItems[p1.typeIdx];
+        const cleanAns = cur.term.toLowerCase().replace(/\s*\(.*?\)/g, "").trim();
+        const userAns = p1.typeInput.trim().toLowerCase();
+        const accepted = cleanAns.split("/").map((x) => x.trim());
+        p1.typeChecked = true;
+        p1.typeCorrect = accepted.includes(userAns) || userAns === cur.term.toLowerCase();
+        if (p1.typeCorrect) p1.typeScore++;
+        else addWrongItem({ id: `v-${cur.id}`, kind: "Gõ chính tả", prompt: cur.definition, answer: cur.term, hint: cur.keyword });
+        recordTermResult(cur.id, p1.typeCorrect);
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-type-next") {
+        p1.typeIdx++;
+        p1.typeInput = "";
+        p1.typeHintLen = 0;
+        p1.typeChecked = false;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-type-restart") {
+        startTyping();
+        reRender();
+        return true;
+      }
+
+      // Wrong & SM-2
+      if (t.matches("[data-clear-wrong]")) {
+        removeWrongItem(t.dataset.clearWrong);
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-wrong-clear-all") {
+        getState().wrongBank = [];
+        saveState();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-sm2-drill") {
+        p1.scope = "due";
+        p1.sub = "abcd";
+        p1.abcdMode = "gen";
+        p1.abcdView = "rapid";
+        generateAbcd();
+        reRender();
+        return true;
+      }
+
+      return false;
+    }
+
+    function handleChange(t, reRender) {
+      if (t.id === "p1-scope-sel") {
+        p1.scope = t.value;
+        p1.examData = null;
+        p1.muGenData = null;
+        p1.gapGenData = null;
+        p1.abcdGenItems = [];
+        p1.typeItems = [];
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-count-sel") {
+        p1.count = Number(t.value);
+        p1.muGenData = null;
+        p1.gapGenData = null;
+        p1.abcdGenItems = [];
+        p1.typeItems = [];
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-diff-sel") {
+        p1.difficulty = t.value;
+        p1.examData = null;
+        p1.gapGenData = null;
+        p1.abcdGenItems = [];
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-abcd-dir") {
+        p1.abcdDir = t.value;
+        generateAbcd();
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-ex-mu]")) {
+        p1.examMuAns[Number(t.dataset.p1ExMu)] = t.value;
+        return true;
+      }
+      if (t.matches("[data-p1-mu-q]")) {
+        const qNum = Number(t.dataset.p1MuQ);
+        p1.muAns[qNum] = t.value;
+        if (p1.muInstant && t.value !== "") {
+          const data = getActiveMatchupData();
+          const it = data.items.find((x) => x.num === qNum);
+          if (it && !p1.muGraded[qNum]) {
+            p1.muGraded[qNum] = true;
+            const ok = t.value === it.answer;
+            if (it.vocabId) {
+              recordTermResult(it.vocabId, ok);
+              recordMuMastery(it.vocabId, ok);
+            } else {
+              recordGenericStat(ok);
+            }
+            if (!ok) {
+              const def = data.definitions.find((d) => d.letter === it.answer);
+              addWrongItem({ id: `mu-${it.term}`, kind: "Match-up", prompt: it.term, answer: `${it.answer}. ${def ? def.text : ""}`, hint: it.keyword || "" });
+            }
+          }
+          reRender();
+        }
+        return true;
+      }
+      return false;
+    }
+
+    function handleInput(t) {
+      if (t.matches("[data-p1-ex-gap]")) {
+        p1.activeGapNum = Number(t.dataset.p1ExGap);
+        p1.examBAns[p1.activeGapNum] = t.value;
+        return true;
+      }
+      if (t.matches("[data-p1-gap-in]")) {
+        p1.activeGapNum = Number(t.dataset.p1GapIn);
+        p1.gapAns[p1.activeGapNum] = t.value;
+        return true;
+      }
+      if (t.id === "p1-type-input") {
+        p1.typeInput = t.value;
+        return true;
+      }
+      return false;
+    }
+
+    function handleKeydown(e, reRender) {
+      if (p1.sub === "abcd" && p1.abcdView === "rapid") {
+        const letters = ["A", "B", "C", "D"];
+        if (["Digit1", "Digit2", "Digit3", "Digit4"].includes(e.code) && !p1.rapidPicked) {
+          const idx = Number(e.code.replace("Digit", "")) - 1;
+          const btn = document.querySelector(`[data-p1-rapid-pick="${letters[idx]}"]`);
+          if (btn) btn.click();
+          return true;
+        }
+        if (e.code === "Enter" && p1.rapidPicked) {
+          const next = document.getElementById("p1-rapid-next");
+          if (next) next.click();
+          return true;
+        }
+      }
+      if (p1.sub === "typing" && e.code === "Enter") {
+        const chk = document.getElementById("p1-type-check");
+        const nxt = document.getElementById("p1-type-next");
+        if (chk && !chk.disabled) chk.click();
+        else if (nxt) nxt.click();
+        return true;
+      }
+      return false;
+    }
+
+    return { render, openWrongTab, handleClick, handleChange, handleInput, handleKeydown };
+  }
+
+  window.Part1Master = { create: createPart1Master };
+})();

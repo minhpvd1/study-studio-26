@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.log
+.DS_Store
+build_data.py
+mo-web-takd.sh
+*.bak*
