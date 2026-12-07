@@ -69,6 +69,15 @@
       rapidPicked: null,
       rapidScore: 0,
 
+      // 4b. Anti-Rote 120-Term Funnel (5 options + Bidirectional + Covert Retrieval)
+      f120Filter: "all", // all | wrong | flagged
+      f120Covert: true,
+      f120Anchor: true,
+      f120Revealed: false,
+      f120Cur: null,
+      f120Picked: null,
+      f120LastId: null,
+
       // 5. Trap Duel
       duelItems: [],
       duelIdx: 0,
@@ -380,6 +389,160 @@
         unseenList,
         allPool,
       };
+    }
+
+    function ensureF120() {
+      const s = getState();
+      if (!s.abcdFunnel) s.abcdFunnel = {};
+      return s.abcdFunnel;
+    }
+
+    function getF120Stats() {
+      const allPool = getScopedPool();
+      const fMap = ensureF120();
+      const mMap = ensureMuMastery();
+      let green = 0;
+      const wrongList = [];
+      const flaggedList = [];
+      const yellowList = [];
+      const unseenList = [];
+
+      for (const v of allPool) {
+        const st = fMap[v.id];
+        const mst = mMap[v.id];
+        const isFlagged = !!(mst && mst.flagged);
+        const isWrong = !!(st && st.wrong);
+        if (isFlagged) flaggedList.push(v);
+        if (isWrong) wrongList.push(v);
+
+        if (st && st.fwd && st.rev && !isWrong) {
+          green++;
+        } else if (st && st.fwd && !st.rev && !isWrong) {
+          yellowList.push(v);
+        } else if (!isWrong) {
+          unseenList.push(v);
+        }
+      }
+      return {
+        total: allPool.length,
+        green,
+        yellow: yellowList.length,
+        wrongCount: wrongList.length,
+        flaggedCount: flaggedList.length,
+        unseen: unseenList.length,
+        wrongList,
+        flaggedList,
+        yellowList,
+        unseenList,
+        allPool,
+      };
+    }
+
+    function pickF120Distractors(target, pool) {
+      const seen = new Set([target.id]);
+      const picked = [];
+      const cp = findConfusablePair(target.term);
+      if (cp) {
+        const tLow = target.term.toLowerCase();
+        const partner = D.vocab.find(
+          (v) =>
+            !seen.has(v.id) &&
+            (cp.pair.toLowerCase().includes(v.term.toLowerCase()) ||
+              v.term.toLowerCase().includes(cp.pair.split("/")[0].trim().toLowerCase())) &&
+            v.term.toLowerCase() !== tLow
+        );
+        if (partner) {
+          seen.add(partner.id);
+          picked.push(partner);
+        }
+      }
+      const sameUnit = shuffle(pool.filter((v) => !seen.has(v.id) && v.unit === target.unit));
+      for (const v of sameUnit) {
+        if (picked.length >= 4) break;
+        seen.add(v.id);
+        picked.push(v);
+      }
+      if (picked.length < 4) {
+        const fallback = shuffle(D.vocab.filter((v) => !seen.has(v.id)));
+        for (const v of fallback) {
+          if (picked.length >= 4) break;
+          seen.add(v.id);
+          picked.push(v);
+        }
+      }
+      return picked.slice(0, 4);
+    }
+
+    function nextF120Question() {
+      const fs = getF120Stats();
+      const fMap = ensureF120();
+      let target = null;
+      let dir = "fwd";
+
+      const pickFrom = (arr) => {
+        if (!arr.length) return null;
+        const filtered = arr.length > 1 ? arr.filter((x) => x.id !== p1.f120LastId) : arr;
+        return shuffle(filtered)[0];
+      };
+
+      if (p1.f120Filter === "wrong" && fs.wrongList.length) {
+        target = pickFrom(fs.wrongList);
+        dir = "fwd";
+      } else if (p1.f120Filter === "flagged" && fs.flaggedList.length) {
+        target = pickFrom(fs.flaggedList);
+        const st = fMap[target.id];
+        dir = st && st.fwd && !st.rev ? "rev" : "fwd";
+      } else {
+        if (p1.f120Filter !== "all") p1.f120Filter = "all";
+        if (fs.wrongList.length) {
+          target = pickFrom(fs.wrongList);
+          dir = "fwd";
+        } else if (fs.yellowList.length) {
+          target = pickFrom(fs.yellowList);
+          dir = "rev";
+        } else if (fs.unseenList.length) {
+          target = pickFrom(fs.unseenList);
+          dir = "fwd";
+        } else {
+          target = pickFrom(fs.allPool);
+          dir = Math.random() < 0.5 ? "fwd" : "rev";
+        }
+      }
+
+      if (!target) {
+        p1.f120Cur = null;
+        return;
+      }
+
+      const distractors = pickF120Distractors(target, fs.allPool);
+      const choices = shuffle([target, ...distractors]);
+      const letters = ["A", "B", "C", "D", "E"];
+      const options = choices.map((v, i) => ({ letter: letters[i], vocab: v }));
+      const answerLetter = options.find((o) => o.vocab.id === target.id).letter;
+
+      p1.f120Cur = { vocab: target, dir, options, answerLetter };
+      p1.f120Picked = null;
+      p1.f120Revealed = !p1.f120Covert;
+      p1.f120LastId = target.id;
+    }
+
+    function recordF120Result(vocabId, dir, ok) {
+      const fMap = ensureF120();
+      const cur = fMap[vocabId] || { fwd: 0, rev: 0, wrong: 0 };
+      if (ok) {
+        cur.wrong = 0;
+        if (dir === "fwd") cur.fwd = 1;
+        else {
+          cur.fwd = 1;
+          cur.rev = 1;
+        }
+      } else {
+        cur.fwd = 0;
+        cur.rev = 0;
+        cur.wrong = 1;
+      }
+      fMap[vocabId] = cur;
+      recordTermResult(vocabId, ok);
     }
 
     const ANCHOR_STOP = new Set([
@@ -1161,6 +1324,124 @@
       `;
     }
 
+    function renderFunnel120Mode() {
+      const fs = getF120Stats();
+      if (!p1.f120Cur) nextF120Question();
+      const cur = p1.f120Cur;
+      if (!cur) {
+        return `<div class="alert">Chưa có từ vựng trong phạm vi hiện tại.</div>`;
+      }
+
+      const pGreen = fs.total ? Math.round((fs.green / fs.total) * 100) : 0;
+      const pYellow = fs.total ? Math.round((fs.yellow / fs.total) * 100) : 0;
+      const pRed = fs.total ? Math.round((fs.wrongCount / fs.total) * 100) : 0;
+
+      const v = cur.vocab;
+      const isFwd = cur.dir === "fwd";
+      const mMap = ensureMuMastery();
+      const isFlagged = !!(mMap[v.id] && mMap[v.id].flagged);
+      const pickedOpt = p1.f120Picked ? cur.options.find((o) => o.letter === p1.f120Picked) : null;
+      const isOk = p1.f120Picked === cur.answerLetter;
+
+      const headerCard = `
+        <div class="mu-funnel-card">
+          <div class="mu-funnel-top">
+            <div>
+              <strong>⚡ Phễu 120 Từ Chống Vẹt (5 lựa chọn · Xuôi/Ngược)</strong>
+              ${fs.green === fs.total ? '<span class="badge badge-done" style="margin-left:6px;">🎉 Chắc 100%!</span>' : ""}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button type="button" class="btn btn-sm ${p1.f120Covert ? "btn-primary" : ""}" id="p1-f120-covert" title="Ẩn 5 lựa chọn để tự nhớ trong đầu trước khi xem">🧠 Nghĩ trước: ${p1.f120Covert ? "Bật" : "Tắt"}</button>
+              <button type="button" class="btn btn-sm ${p1.f120Anchor ? "btn-primary" : ""}" id="p1-f120-anchor" title="Bôi vàng từ khóa neo trong định nghĩa">🔦 Bôi vàng neo: ${p1.f120Anchor ? "Bật" : "Tắt"}</button>
+              ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "wrong" ? "btn-primary" : ""}" id="p1-f120-wrong">Chỉ ôn sai (${fs.wrongCount})</button>` : ""}
+              ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "flagged" ? "btn-primary" : ""}" id="p1-f120-flag">📌 Chỉ ôn đã ghim (${fs.flaggedCount})</button>` : ""}
+              <button type="button" class="btn btn-sm" id="p1-f120-reset" title="Đặt lại tiến độ phễu 120 từ">↺ Reset</button>
+            </div>
+          </div>
+          <div class="mu-funnel-bar" aria-label="Tiến độ phễu 120 từ">
+            <div class="mu-funnel-seg-green" style="width:${pGreen}%"></div>
+            <div class="mu-funnel-seg-yellow" style="width:${pYellow}%"></div>
+            <div class="mu-funnel-seg-red" style="width:${pRed}%"></div>
+          </div>
+          <div class="mu-funnel-badges">
+            <span class="badge badge-done">✓ Chắc 100% (2/2): ${fs.green}/${fs.total}</span>
+            <span class="badge badge-warn">◐ Đang nhớ (1/2 · chờ hỏi ngược): ${fs.yellow}</span>
+            <span class="badge badge-error">✕ Sai: ${fs.wrongCount}</span>
+            <span class="badge">📌 Đã ghim: ${fs.flaggedCount}</span>
+            <span class="badge">Chưa học: ${fs.unseen}</span>
+          </div>
+        </div>
+      `;
+
+      const optionsHtml = !p1.f120Revealed && !p1.f120Picked
+        ? `
+          <div class="alert" style="text-align:center;padding:18px;margin-top:12px;">
+            <div style="margin-bottom:10px;color:var(--ink-secondary);">Hãy tự gọi tên đáp án trong đầu trước (2 giây), rồi bấm để đối chiếu:</div>
+            <button type="button" class="btn btn-primary" id="p1-f120-reveal">Hiện 5 lựa chọn (Space)</button>
+          </div>
+        `
+        : `
+          <div class="option-list" style="grid-template-columns:${isFwd ? "repeat(auto-fit,minmax(220px,1fr))" : "1fr"};margin-top:12px;">
+            ${cur.options
+              .map((o, idx) => {
+                let cls = "option-btn";
+                if (p1.f120Picked) {
+                  if (o.letter === cur.answerLetter) cls += " correct";
+                  else if (o.letter === p1.f120Picked) cls += " wrong";
+                }
+                const labelText = isFwd
+                  ? `<strong>${esc(o.vocab.term)}</strong>`
+                  : renderDefWithAnchor(o.vocab.definition, o.vocab.keyword, p1.f120Anchor);
+                return `<button type="button" class="${cls}" data-p1-f120-pick="${o.letter}" ${p1.f120Picked ? "disabled" : ""} style="text-align:left;"><span class="badge" style="margin-right:6px;">${idx + 1}</span> <strong>${o.letter}.</strong> ${labelText}</button>`;
+              })
+              .join("")}
+          </div>
+        `;
+
+      const feedbackHtml = p1.f120Picked
+        ? `
+          <div class="alert ${isOk ? "alert-done" : "alert-error"}" style="margin-top:12px;">
+            ${
+              isOk
+                ? `<div><strong>✓ Chính xác!</strong> ${isFwd ? "Lên Vàng 1/2 — vòng sau sẽ hỏi ngược để chốt Xanh!" : "🎉 Đã chốt Xanh 100% (2/2)!"}</div>
+                   <div style="margin-top:4px;"><strong>${esc(v.term)}</strong> — <em>${esc(v.vi)}</em>${v.keyword ? ` · Neo: <mark class="mu-anchor">${esc(v.keyword)}</mark>` : ""}</div>`
+                : `<div><strong>✕ Chọn nhầm (${p1.f120Picked})!</strong> Từ này quay lại vòng ôn.</div>
+                   <div style="margin-top:6px;"><strong>✓ Đáp án đúng (${cur.answerLetter}):</strong> ${esc(v.term)} — <em>${esc(v.vi)}</em>${v.keyword ? ` · Neo: <mark class="mu-anchor">${esc(v.keyword)}</mark>` : ""}</div>
+                   ${pickedOpt ? `<div style="margin-top:4px;"><strong>✕ Vừa chọn nhầm (${pickedOpt.letter}):</strong> ${esc(pickedOpt.vocab.term)} — <em>${esc(pickedOpt.vocab.vi)}</em>${pickedOpt.vocab.keyword ? ` · Neo: <mark class="mu-anchor">${esc(pickedOpt.vocab.keyword)}</mark>` : ""}</div>` : ""}`
+            }
+          </div>
+          <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-sm ${isFlagged ? "btn-primary" : ""}" id="p1-f120-pin">${isFlagged ? "📌 Đã ghim ôn" : "📌 Ghim ôn"}</button>
+              <button type="button" class="btn btn-sm" data-speak="${esc(v.term)}">🔊 Nghe</button>
+            </div>
+            <button type="button" class="btn btn-primary" id="p1-f120-next">Câu tiếp theo (Enter) →</button>
+          </div>
+        `
+        : "";
+
+      return `
+        ${headerCard}
+        <div class="q-block" style="max-width:860px;margin:12px auto 0;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            <span class="badge ${isFwd ? "" : "badge-warn"}">
+              ${isFwd ? "Lượt 1/2 · Xuôi (Định nghĩa → Thuật ngữ)" : "Lượt 2/2 · Ngược chốt Xanh (Thuật ngữ → Định nghĩa)"}
+            </span>
+            <span class="badge">Unit ${v.unit}</span>
+          </div>
+          <div style="font-size:1.08rem;font-weight:600;color:var(--ink-heading);line-height:1.6;">
+            ${
+              isFwd
+                ? renderDefWithAnchor(v.definition, v.keyword, p1.f120Anchor)
+                : `<span>${esc(v.term)}</span> <button type="button" class="btn btn-sm" style="margin-left:8px;" data-speak="${esc(v.term)}">🔊 Nghe</button>`
+            }
+          </div>
+          ${optionsHtml}
+          ${feedbackHtml}
+        </div>
+      `;
+    }
+
     function renderDuelMode() {
       if (!p1.duelItems.length) startDuel();
       if (p1.duelIdx >= p1.duelItems.length) {
@@ -1291,6 +1572,7 @@
       const s = getState();
       let content = "";
       if (p1.sub === "exam") content = renderExamMode();
+      else if (p1.sub === "funnel120") content = renderFunnel120Mode();
       else if (p1.sub === "matchup") content = renderMatchupMode();
       else if (p1.sub === "gaps") content = renderGapsMode();
       else if (p1.sub === "abcd") content = renderAbcdMode();
@@ -1308,6 +1590,7 @@
         <div class="card">
           <div class="sub-tabs">
             <button type="button" class="sub-tab ${p1.sub === "exam" ? "active" : ""}" data-p1sub="exam">Đề 3.0đ</button>
+            <button type="button" class="sub-tab ${p1.sub === "funnel120" ? "active" : ""}" data-p1sub="funnel120">⚡ Phễu 120 Từ</button>
             <button type="button" class="sub-tab ${p1.sub === "matchup" ? "active" : ""}" data-p1sub="matchup">Match-up</button>
             <button type="button" class="sub-tab ${p1.sub === "gaps" ? "active" : ""}" data-p1sub="gaps">Fill in Gaps</button>
             <button type="button" class="sub-tab ${p1.sub === "abcd" ? "active" : ""}" data-p1sub="abcd">ABCD</button>
@@ -1732,6 +2015,75 @@
         return true;
       }
 
+      // Funnel 120 (Anti-Rote 5 options)
+      if (t.id === "p1-f120-covert") {
+        p1.f120Covert = !p1.f120Covert;
+        if (!p1.f120Covert) p1.f120Revealed = true;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-f120-anchor") {
+        p1.f120Anchor = !p1.f120Anchor;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-f120-wrong") {
+        p1.f120Filter = p1.f120Filter === "wrong" ? "all" : "wrong";
+        nextF120Question();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-f120-flag") {
+        p1.f120Filter = p1.f120Filter === "flagged" ? "all" : "flagged";
+        nextF120Question();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-f120-reset") {
+        if (confirm("Đặt lại toàn bộ tiến độ Phễu 120 Từ?")) {
+          getState().abcdFunnel = {};
+          p1.f120Filter = "all";
+          saveState();
+          nextF120Question();
+          reRender();
+          showToast("Đã đặt lại Phễu 120 Từ.");
+        }
+        return true;
+      }
+      if (t.id === "p1-f120-reveal") {
+        p1.f120Revealed = true;
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-f120-pick]") && !p1.f120Picked && p1.f120Cur) {
+        p1.f120Picked = t.dataset.p1F120Pick;
+        const ok = p1.f120Picked === p1.f120Cur.answerLetter;
+        const v = p1.f120Cur.vocab;
+        recordF120Result(v.id, p1.f120Cur.dir, ok);
+        if (!ok) {
+          addWrongItem({
+            id: `f120-${v.id}`,
+            kind: "Phễu 120 Từ",
+            prompt: v.definition,
+            answer: `${v.term} (${v.vi})`,
+            hint: v.keyword || "",
+          });
+        }
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-f120-pin" && p1.f120Cur) {
+        const flagged = toggleMuFlag(p1.f120Cur.vocab.id);
+        showToast(flagged ? "📌 Đã đánh dấu cần ôn lại!" : "Đã bỏ ghim ôn.");
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-f120-next") {
+        nextF120Question();
+        reRender();
+        return true;
+      }
+
       // Typing
       if (t.id === "p1-type-speak") {
         speakEn(p1.typeItems[p1.typeIdx].term);
@@ -1878,6 +2230,23 @@
     }
 
     function handleKeydown(e, reRender) {
+      if (p1.sub === "funnel120" && p1.f120Cur) {
+        if (e.code === "Space" && !p1.f120Revealed && !p1.f120Picked) {
+          e.preventDefault();
+          document.getElementById("p1-f120-reveal")?.click();
+          return true;
+        }
+        const letters5 = ["A", "B", "C", "D", "E"];
+        if (["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].includes(e.code) && p1.f120Revealed && !p1.f120Picked) {
+          const idx = Number(e.code.replace("Digit", "")) - 1;
+          document.querySelector(`[data-p1-f120-pick="${letters5[idx]}"]`)?.click();
+          return true;
+        }
+        if (e.code === "Enter" && p1.f120Picked) {
+          document.getElementById("p1-f120-next")?.click();
+          return true;
+        }
+      }
       if (p1.sub === "abcd" && p1.abcdView === "rapid") {
         const letters = ["A", "B", "C", "D"];
         if (["Digit1", "Digit2", "Digit3", "Digit4"].includes(e.code) && !p1.rapidPicked) {
