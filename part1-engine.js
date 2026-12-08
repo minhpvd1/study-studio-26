@@ -8,7 +8,8 @@
     const { esc, shuffle, speakEn, addWrongItem, removeWrongItem, showToast } = helpers;
 
     const p1 = {
-      sub: "exam", // exam | matchup | gaps | abcd | duel | typing | wrong
+      sub: "exam", // exam | matchup | gaps | abcd | duel | wrong
+      showTopDash: false,
       scope: "all", // all | marketing | management | production | due | 12 | 11 | ...
       count: 10,
       difficulty: "standard", // standard | trap
@@ -1625,16 +1626,17 @@
       else if (p1.sub === "gaps") content = renderGapsMode();
       else if (p1.sub === "abcd") content = renderAbcdMode();
       else if (p1.sub === "duel") content = renderDuelMode();
-      else if (p1.sub === "typing") content = renderTypingMode();
       else if (p1.sub === "wrong") content = renderWrongMode();
+      else content = renderExamMode();
 
       return `
         <div class="section-header">
           <div>
             <h1 class="section-title">Part I · Vocabulary (3.0đ)</h1>
           </div>
+          <button type="button" class="btn btn-sm ${p1.showTopDash ? "btn-primary" : ""}" id="p1-toggle-dash" title="Mở/ẩn thống kê &amp; bộ lọc Unit">⚙️</button>
         </div>
-        ${renderTopDashboard()}
+        ${p1.showTopDash ? renderTopDashboard() : ""}
         <div class="card">
           <div class="sub-tabs">
             <button type="button" class="sub-tab ${p1.sub === "exam" ? "active" : ""}" data-p1sub="exam">Đề 3.0đ</button>
@@ -1642,7 +1644,6 @@
             <button type="button" class="sub-tab ${p1.sub === "gaps" ? "active" : ""}" data-p1sub="gaps">Gaps</button>
             <button type="button" class="sub-tab ${p1.sub === "abcd" ? "active" : ""}" data-p1sub="abcd">ABCD</button>
             <button type="button" class="sub-tab ${p1.sub === "duel" ? "active" : ""}" data-p1sub="duel">10 Cặp</button>
-            <button type="button" class="sub-tab ${p1.sub === "typing" ? "active" : ""}" data-p1sub="typing">Gõ từ</button>
             <button type="button" class="sub-tab ${p1.sub === "wrong" ? "active" : ""}" data-p1sub="wrong">Sai (${s.wrongBank.length})</button>
           </div>
           ${content}
@@ -1655,6 +1656,11 @@
     }
 
     function handleClick(t, reRender) {
+      if (t.id === "p1-toggle-dash") {
+        p1.showTopDash = !p1.showTopDash;
+        reRender();
+        return true;
+      }
       if (t.matches("[data-p1sub]")) {
         clearTimeout(p1.f120AutoTimer);
         p1.f120AutoTimer = null;
