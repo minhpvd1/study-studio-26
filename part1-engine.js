@@ -28,6 +28,8 @@
       muOrigIdx: 0,
       muOrigShuffled: {},
       muFlaggedData: null,
+      muListFilter: "all", // all | flagged | unflagged
+      muListQuery: "",
       muGenData: null,
       muSmartData: null,
       muSmartFilter: "all", // all | wrong | flagged
@@ -332,7 +334,6 @@
       const cur = m[vocabId] || { streak: 0, wrongs: 0, lastWrongAt: 0, flagged: false };
       if (isCorrect) {
         cur.streak = Math.min(2, (cur.streak || 0) + 1);
-        if (cur.streak >= 2) cur.flagged = false;
       } else {
         cur.streak = 0;
         cur.wrongs = (cur.wrongs || 0) + 1;
@@ -392,7 +393,7 @@
         if (isFlagged) flaggedList.push(v);
         if (isWrong) wrongList.push(v);
 
-        if (isFlagged || isWrong) {
+        if (isWrong) {
           redList.push(v);
         } else if (!st || (st.streak === 0 && st.wrongs === 0)) {
           unseenList.push(v);
@@ -1028,15 +1029,63 @@
       if (p1.muMode === "smart" && !p1.muSmartData) generateSmartMatchup();
       if (p1.muMode === "gen" && !p1.muGenData) generateMatchupTable();
       const fs = getMuFunnelStats();
+      const origNavBar = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          ${D.part1.matchupSets.map((s, i) => `<button type="button" class="btn btn-sm ${p1.muOrigIdx === i ? "btn-primary" : ""}" data-p1-muorig="${i}">${esc(s.shortLabel || `Bảng ${i + 1} (${s.items.length})`)}</button>`).join("")}
+          <button type="button" class="btn btn-sm ${p1.muOrigIdx === "flagged" ? "btn-primary" : ""}" data-p1-muorig="flagged">📌 Bảng ôn (${fs.flaggedCount})</button>
+          <button type="button" class="btn btn-sm ${p1.muOrigIdx === "list" ? "btn-primary" : ""}" data-p1-muorig="list">📋 Full (${fs.total})</button>
+        </div>
+      `;
+      if (p1.muMode === "orig" && p1.muOrigIdx === "list") {
+        const mMap = ensureMuMastery();
+        const qLow = (p1.muListQuery || "").trim().toLowerCase();
+        const filteredPool = fs.allPool.filter((v) => {
+          const isFl = !!(mMap[v.id] && mMap[v.id].flagged);
+          if (p1.muListFilter === "flagged" && !isFl) return false;
+          if (p1.muListFilter === "unflagged" && isFl) return false;
+          return true;
+        });
+        return `
+          ${subBar}
+          ${origNavBar}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+            <button type="button" class="btn btn-sm ${p1.muListFilter === "all" ? "btn-primary" : ""}" data-p1-mulist-filter="all">Tất cả (${fs.total})</button>
+            <button type="button" class="btn btn-sm ${p1.muListFilter === "flagged" ? "btn-primary" : ""}" data-p1-mulist-filter="flagged">📌 Đã ghim (${fs.flaggedCount})</button>
+            <button type="button" class="btn btn-sm ${p1.muListFilter === "unflagged" ? "btn-primary" : ""}" data-p1-mulist-filter="unflagged">Chưa ghim (${fs.total - fs.flaggedCount})</button>
+            <input type="search" class="input" id="p1-mulist-search" value="${esc(p1.muListQuery)}" placeholder="Tìm nhanh thuật ngữ / nghĩa..." style="max-width:240px;" />
+            ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm btn-primary" data-p1-muorig="flagged">▶ Làm 📌 Bảng ôn</button>` : ""}
+            ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm" id="p1-mu-unflag-all">✕ Bỏ ghim hết</button>` : ""}
+          </div>
+          <div class="table-wrap">
+            <table id="p1-mulist-table">
+              <thead><tr><th style="width:90px;">Ghim</th><th>Thuật ngữ</th><th>Nghĩa &amp; Neo</th><th>Định nghĩa</th></tr></thead>
+              <tbody>
+                ${filteredPool
+                  .map((v) => {
+                    const isFl = !!(mMap[v.id] && mMap[v.id].flagged);
+                    const sText = `${v.term} ${v.vi} ${v.keyword} ${v.definition}`.toLowerCase();
+                    const hidden = qLow && !sText.includes(qLow) ? ' style="display:none;"' : "";
+                    return `
+                      <tr data-search="${esc(sText)}"${hidden}>
+                        <td><button type="button" class="btn btn-sm ${isFl ? "btn-primary" : ""}" data-p1-mu-flag="${esc(v.id)}">${isFl ? "📌 Ghim" : "Ghim"}</button></td>
+                        <td><strong>${esc(v.term)}</strong><br/><span class="badge">U${v.unit}</span></td>
+                        <td>${esc(v.vi)}${v.keyword ? `<br/><mark class="mu-anchor">${esc(v.keyword)}</mark>` : ""}</td>
+                        <td>${renderDefWithAnchor(v.definition, v.keyword)}</td>
+                      </tr>
+                    `;
+                  })
+                  .join("")}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
       const data = getActiveMatchupData();
       if (p1.muMode === "orig" && p1.muOrigIdx === "flagged" && !data) {
         return `
           ${subBar}
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-            ${D.part1.matchupSets.map((s, i) => `<button type="button" class="btn btn-sm ${p1.muOrigIdx === i ? "btn-primary" : ""}" data-p1-muorig="${i}">${esc(s.shortLabel || `Bảng ${i + 1} (${s.items.length})`)}</button>`).join("")}
-            <button type="button" class="btn btn-sm ${p1.muOrigIdx === "flagged" ? "btn-primary" : ""}" data-p1-muorig="flagged">📌 Ghim (${fs.flaggedCount})</button>
-          </div>
-          <div class="alert">Chưa có từ nào được ghim. Bấm nút <strong>📌 Ôn</strong> cạnh bất kỳ thuật ngữ nào để thêm vào bảng ôn riêng này.</div>
+          ${origNavBar}
+          <div class="alert">Chưa có từ nào được ghim. Vào <strong>📋 Full</strong> hoặc bấm nút <strong>📌 Ôn</strong> cạnh bất kỳ thuật ngữ nào để thêm vào bảng ôn riêng này.</div>
         `;
       }
       const letters = data.definitions.map((d) => d.letter);
@@ -1060,6 +1109,7 @@
                 <button type="button" class="btn btn-sm ${p1.muPreviewOpen ? "btn-primary" : ""}" id="p1-mu-preview-toggle" title="Xem nhanh 5 từ">👁 Xem</button>
                 ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "wrong" ? "btn-primary" : ""}" id="p1-mu-wrong-only">✕ Sai (${fs.wrongCount})</button>` : ""}
                 ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "flagged" ? "btn-primary" : ""}" id="p1-mu-flag-only">📌 Ghim (${fs.flaggedCount})</button>` : ""}
+                <button type="button" class="btn btn-sm" id="p1-open-flagged-list" title="Mở danh sách toàn bộ từ đã ghim">📋 DS Ghim</button>
                 <button type="button" class="btn btn-sm" id="p1-mu-reset-funnel" title="Đặt lại tiến độ phễu">↺</button>
               </div>
             </div>
@@ -1090,10 +1140,7 @@
         `;
       } else if (p1.muMode === "orig") {
         modeHeader = `
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-            ${D.part1.matchupSets.map((s, i) => `<button type="button" class="btn btn-sm ${p1.muOrigIdx === i ? "btn-primary" : ""}" data-p1-muorig="${i}">${esc(s.shortLabel || `Bảng ${i + 1} (${s.items.length})`)}</button>`).join("")}
-            <button type="button" class="btn btn-sm ${p1.muOrigIdx === "flagged" ? "btn-primary" : ""}" data-p1-muorig="flagged">📌 Ghim (${fs.flaggedCount})</button>
-          </div>
+          ${origNavBar}
           <div style="font-weight:600;margin-bottom:10px;color:var(--text-muted);">${esc(data.title || "")}</div>
         `;
       } else {
@@ -1375,6 +1422,7 @@
               <button type="button" class="btn btn-sm ${p1.f120Anchor ? "btn-primary" : ""}" id="p1-f120-anchor" title="Bôi vàng từ khóa neo">🔦 Neo</button>
               ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "wrong" ? "btn-primary" : ""}" id="p1-f120-wrong">✕ Sai (${fs.wrongCount})</button>` : ""}
               ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "flagged" ? "btn-primary" : ""}" id="p1-f120-flag">📌 Ghim (${fs.flaggedCount})</button>` : ""}
+              <button type="button" class="btn btn-sm" id="p1-open-flagged-list" title="Mở danh sách toàn bộ từ đã ghim">📋 DS Ghim</button>
               <button type="button" class="btn btn-sm" id="p1-f120-reset" title="Đặt lại tiến độ phễu 120 từ">↺</button>
             </div>
           </div>
@@ -1717,11 +1765,40 @@
         return true;
       }
       if (t.matches("[data-p1-muorig]")) {
-        p1.muOrigIdx = t.dataset.p1Muorig === "flagged" ? "flagged" : Number(t.dataset.p1Muorig);
+        const raw = t.dataset.p1Muorig;
+        p1.muOrigIdx = raw === "flagged" || raw === "list" ? raw : Number(raw);
         if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet();
-        else buildShuffledOrigSet(p1.muOrigIdx);
+        else if (typeof p1.muOrigIdx === "number") buildShuffledOrigSet(p1.muOrigIdx);
         resetMuRoundUi();
         reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-mulist-filter]")) {
+        p1.muListFilter = t.dataset.p1MulistFilter;
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-open-flagged-list") {
+        clearTimeout(p1.f120AutoTimer);
+        p1.f120AutoTimer = null;
+        p1.sub = "matchup";
+        p1.muMode = "orig";
+        p1.muOrigIdx = "list";
+        p1.muListFilter = getMuFunnelStats().flaggedCount > 0 ? "flagged" : "all";
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-unflag-all") {
+        if (confirm("Bỏ ghim toàn bộ các từ đã đánh dấu?")) {
+          const m = ensureMuMastery();
+          Object.keys(m).forEach((k) => {
+            if (m[k]) m[k].flagged = false;
+          });
+          p1.muFlaggedData = null;
+          saveState();
+          showToast("Đã bỏ ghim toàn bộ.");
+          reRender();
+        }
         return true;
       }
       if (t.id === "p1-mu-preview-toggle") {
@@ -2242,6 +2319,14 @@
       if (t.matches("[data-p1-gap-in]")) {
         p1.activeGapNum = Number(t.dataset.p1GapIn);
         p1.gapAns[p1.activeGapNum] = t.value;
+        return true;
+      }
+      if (t.id === "p1-mulist-search") {
+        p1.muListQuery = t.value;
+        const q = t.value.trim().toLowerCase();
+        document.querySelectorAll("#p1-mulist-table tbody tr").forEach((tr) => {
+          tr.style.display = !q || (tr.dataset.search || "").includes(q) ? "" : "none";
+        });
         return true;
       }
       if (t.id === "p1-type-input") {
