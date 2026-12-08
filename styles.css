@@ -1213,3 +1213,142 @@ html {
   word-wrap: break-word;
   overflow-wrap: break-word;
 }
+
+/* Custom Sliced Icon & Spot Assets (CLS = 0) */
+.ic {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.ic-sm {
+  width: 15px;
+  height: 15px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.ic-md {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.spot-hero {
+  width: 74px;
+  height: 56px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.spot-empty {
+  width: 88px;
+  height: 70px;
+  object-fit: contain;
+  display: block;
+  margin: 0 auto 8px;
+  pointer-events: none;
+}
+.nav-tab, .sub-tab, .btn, .pill-btn, .badge, .stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.section-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brand-logo-img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.theme-icon-img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+.editorial-divider {
+  display: block;
+  height: 18px;
+  width: auto;
+  max-width: 240px;
+  margin: 14px auto;
+  object-fit: contain;
+  opacity: 0.88;
+  pointer-events: none;
+}
+.card-ornate {
+  position: relative;
+}
+.card-ornate > h2,
+.card-ornate > h3 {
+  margin-right: 38px;
+}
+.card-corner-tl,
+.card-corner-tr {
+  position: absolute;
+  top: 6px;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  opacity: 0.72;
+  pointer-events: none;
+}
+.card-corner-tl {
+  left: 6px;
+}
+.card-corner-tr {
+  right: 6px;
+  transform: scaleX(-1);
+}
+.wreath-score-wrap {
+  position: relative;
+  width: 88px;
+  height: 88px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.wreath-bg {
+  position: absolute;
+  inset: 0;
+  width: 88px;
+  height: 88px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.wreath-val {
+  position: relative;
+  z-index: 1;
+  font-weight: 700;
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-heading);
+}
+.card-bookmark-tag {
+  position: absolute;
+  top: -2px;
+  right: 16px;
+  width: 20px;
+  height: 26px;
+  object-fit: contain;
+  pointer-events: none;
+}
+[data-theme="night-cocoa"] .ic,
+[data-theme="night-cocoa"] .ic-sm,
+[data-theme="night-cocoa"] .brand-logo-img,
+[data-theme="night-cocoa"] .theme-icon-img,
+[data-theme="night-cocoa"] .spot-hero,
+[data-theme="night-cocoa"] .spot-empty,
+[data-theme="night-cocoa"] .editorial-divider {
+  filter: drop-shadow(0 0 1px rgba(246, 239, 226, 0.35));
+}

@@ -3,6 +3,8 @@
 
   function createPart2Master(D, getState, saveState, helpers) {
     const { esc, shuffle, showToast } = helpers;
+    const ic = (path, cls = "ic-sm", w = 15) =>
+      `<img class="${cls}" width="${w}" height="${w}" src="assets/${path}" alt="" />`;
 
     const p2 = {
       sub: "practice", // practice | exam | tf | plc
@@ -173,25 +175,26 @@
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
           <h2 style="margin:0;font-size:1.15rem;">${esc(unit.title)}</h2>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm ${p2.pinPassage ? "btn-primary" : ""}" id="p2-pin-passage" title="Ghim bài đọc khi cuộn">📌 Ghim</button>
-            <button type="button" class="btn btn-sm ${p2.showBilingual ? "btn-primary" : ""}" id="p2-toggle-bilingual" title="Hiện/ẩn bản dịch tiếng Việt">🇻🇳 Dịch</button>
+            <button type="button" class="btn btn-sm ${p2.pinPassage ? "btn-primary" : ""}" id="p2-pin-passage" title="Ghim bài đọc khi cuộn"><img class="ic-sm" width="15" height="15" src="assets/ui/pin.png" alt="" />Ghim</button>
+            <button type="button" class="btn btn-sm ${p2.showBilingual ? "btn-primary" : ""}" id="p2-toggle-bilingual" title="Hiện/ẩn bản dịch tiếng Việt">${ic("actions/translate.png", "ic-sm", 15)}Dịch</button>
           </div>
         </div>
 
         ${
           p2.activeEvidence && p2.activeEvidence.unitId === unit.id
             ? `<div class="alert alert-warn" style="margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span>🔍 Đang bôi vàng dẫn chứng trong bài cho <strong>Question ${p2.activeEvidence.qNum}</strong></span>
+                <span>${ic("actions/search.png", "ic-sm", 15)}Đang bôi vàng dẫn chứng trong bài cho <strong>Question ${p2.activeEvidence.qNum}</strong></span>
                 <button type="button" class="btn btn-sm" id="p2-clear-ev">Tắt bôi vàng</button>
               </div>`
             : ""
         }
 
         <div class="passage-box ${p2.pinPassage ? "pinned" : ""}" id="p2-passage-box">${renderPassageWithHighlight(unit)}</div>
+        <img class="editorial-divider" width="240" height="18" src="assets/frames/divider.png" alt="" />
 
         ${
           p2.showBilingual && unit.passageVi
-            ? `<div class="bilingual-box"><strong>🇻🇳 Bản dịch dễ hiểu toàn bài đọc:</strong><br/>${esc(unit.passageVi)}</div>`
+            ? `<div class="bilingual-box"><strong>${ic("actions/translate.png", "ic-sm", 15)}Bản dịch dễ hiểu toàn bài đọc:</strong><br/>${esc(unit.passageVi)}</div>`
             : ""
         }
 
@@ -211,7 +214,7 @@
                 <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:8px;">
                   <div><strong>Question ${q.num}${q.isTF ? " (True / False → Explain)" : ""}:</strong> ${esc(q.prompt)}</div>
                   <button type="button" class="btn btn-sm ${done ? "btn-done" : ""}" data-p2-done="${qKey}">
-                    ${done ? "✓ Đã nắm" : "Đánh dấu"}
+                    ${done ? `${ic("actions/check.png", "ic-sm", 15)}Đã nắm` : "Đánh dấu"}
                   </button>
                 </div>
 
@@ -228,17 +231,17 @@
                 <textarea class="textarea" rows="2" data-p2-ans="${qKey}" placeholder="Cắt-dán hoặc gõ câu trả lời từ đoạn văn bên trên...">${esc(userVal)}</textarea>
 
                 <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-sm ${hinted ? "btn-primary" : ""}" data-p2-hint="${qKey}">${hinted ? "Ẩn gợi ý" : "🔍 Gợi ý"}</button>
-                  <button type="button" class="btn btn-sm ${g ? "btn-primary" : ""}" data-p2-grade="${qKey}">${g ? "Ẩn chấm" : "⚡ Chấm (0.5đ)"}</button>
-                  <button type="button" class="btn btn-sm ${revealed ? "btn-done" : ""}" data-p2-rev="${qKey}">${revealed ? "Ẩn đáp án" : "✅ Đáp án"}</button>
-                  <button type="button" class="btn btn-sm ${explained ? "btn-primary" : ""}" data-p2-exp="${qKey}">${explained ? "Ẩn giải thích" : "💡 Giải thích"}</button>
+                  <button type="button" class="btn btn-sm ${hinted ? "btn-primary" : ""}" data-p2-hint="${qKey}">${hinted ? "Ẩn gợi ý" : `${ic("actions/search.png", "ic-sm", 15)}Gợi ý`}</button>
+                  <button type="button" class="btn btn-sm ${g ? "btn-primary" : ""}" data-p2-grade="${qKey}">${g ? "Ẩn chấm" : "Chấm (0.5đ)"}</button>
+                  <button type="button" class="btn btn-sm ${revealed ? "btn-done" : ""}" data-p2-rev="${qKey}">${revealed ? "Ẩn đáp án" : `${ic("actions/check.png", "ic-sm", 15)}Đáp án`}</button>
+                  <button type="button" class="btn btn-sm ${explained ? "btn-primary" : ""}" data-p2-exp="${qKey}">${explained ? "Ẩn giải thích" : "Giải thích"}</button>
                 </div>
 
                 ${
                   g
                     ? `<div class="grader-box ${g.score === 0.5 ? "done" : g.score > 0 ? "warn" : "err"}">
                         <div><strong>Điểm câu này: ${g.score.toFixed(2)} / 0.50đ</strong> — ${esc(g.note)}</div>
-                        ${g.matched.length ? `<div style="margin-top:4px;font-size:0.82rem;">✓ Từ khóa đạt: ${g.matched.map((k) => `<span class="badge badge-done">${esc(k)}</span>`).join(" ")}</div>` : ""}
+                        ${g.matched.length ? `<div style="margin-top:4px;font-size:0.82rem;">${ic("actions/check.png", "ic-sm", 15)}Từ khóa đạt: ${g.matched.map((k) => `<span class="badge badge-done">${esc(k)}</span>`).join(" ")}</div>` : ""}
                         ${g.missing.length ? `<div style="margin-top:4px;font-size:0.82rem;">Từ khóa gợi ý thêm: ${g.missing.map((k) => `<span class="badge">${esc(k)}</span>`).join(" ")}</div>` : ""}
                       </div>`
                     : ""
@@ -265,7 +268,7 @@
 
                 ${
                   explained
-                    ? `<div class="explain-box"><strong>💡 Phân tích &amp; Giải thích đơn giản:</strong><br/>${esc(q.explainVi)}</div>`
+                    ? `<div class="explain-box"><strong>${ic("actions/book.png", "ic-sm", 15)}Phân tích &amp; Giải thích đơn giản:</strong><br/>${esc(q.explainVi)}</div>`
                     : ""
                 }
               </div>
@@ -298,7 +301,7 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <span class="timer-clock" id="p2-exam-clock">${clock}</span>
             <button type="button" class="btn btn-sm" id="p2-ex-timer">${p2.examTimerRunning ? "Tạm dừng" : "Bấm giờ 25p"}</button>
-            <button type="button" class="btn btn-sm btn-primary" id="p2-ex-next">↻ Đổi bài đọc khác</button>
+            <button type="button" class="btn btn-sm btn-primary" id="p2-ex-next">${ic("actions/shuffle.png", "ic-sm", 15)}Đổi bài đọc khác</button>
           </div>
         </div>
         <div class="passage-box">${esc(ex.passage)}</div>
@@ -374,7 +377,7 @@
               g
                 ? `<div class="grader-box ${g.score === 0.5 ? "done" : g.score > 0 ? "warn" : "err"}">
                     <strong>${g.score.toFixed(2)} / 0.50đ</strong> — ${esc(g.note)}
-                    <div style="margin-top:6px;"><strong>⭐ Đáp án Cắt-Dán chuẩn:</strong> ${esc(q.easyAnswer)}</div>
+                    <div style="margin-top:6px;"><strong>${ic("actions/star.png", "ic-sm", 15)}Đáp án Cắt-Dán chuẩn:</strong> ${esc(q.easyAnswer)}</div>
                     <div style="margin-top:4px;font-size:0.85rem;">${esc(q.explainVi)}</div>
                   </div>`
                 : ""
@@ -437,17 +440,18 @@
 
       return `
         <div class="section-header">
-          <div>
+          <div class="section-title-wrap">
+            <img class="spot-hero" width="74" height="56" src="assets/spots/reading.png" alt="" />
             <h1 class="section-title">Part II · Reading (3.0đ)</h1>
           </div>
         </div>
         ${renderTopBar()}
         <div class="card">
           <div class="sub-tabs">
-            <button type="button" class="sub-tab ${p2.sub === "practice" ? "active" : ""}" data-p2sub="practice">9 Bài đọc</button>
-            <button type="button" class="sub-tab ${p2.sub === "exam" ? "active" : ""}" data-p2sub="exam">Thi thử</button>
-            <button type="button" class="sub-tab ${p2.sub === "tf" ? "active" : ""}" data-p2sub="tf">True / False</button>
-            <button type="button" class="sub-tab ${p2.sub === "plc" ? "active" : ""}" data-p2sub="plc">Khuôn &amp; PLC</button>
+            <button type="button" class="sub-tab ${p2.sub === "practice" ? "active" : ""}" data-p2sub="practice">${ic("nav/part2.png", "ic-sm", 15)}9 Bài đọc</button>
+            <button type="button" class="sub-tab ${p2.sub === "exam" ? "active" : ""}" data-p2sub="exam">${ic("nav/mock.png", "ic-sm", 15)}Thi thử</button>
+            <button type="button" class="sub-tab ${p2.sub === "tf" ? "active" : ""}" data-p2sub="tf">${ic("themes/true_false.png", "ic-sm", 15)}True / False</button>
+            <button type="button" class="sub-tab ${p2.sub === "plc" ? "active" : ""}" data-p2sub="plc">${ic("themes/plc_matrix.png", "ic-sm", 15)}Khuôn &amp; PLC</button>
           </div>
           ${body}
         </div>

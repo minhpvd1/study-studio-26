@@ -6,6 +6,8 @@
 
   function createPart1Master(D, getState, saveState, helpers) {
     const { esc, shuffle, speakEn, addWrongItem, removeWrongItem, showToast } = helpers;
+    const ic = (path, cls = "ic-sm", w = 15) =>
+      `<img class="${cls}" width="${w}" height="${w}" src="assets/${path}" alt="" />`;
 
     const p1 = {
       sub: "exam", // exam | matchup | gaps | abcd | duel | wrong
@@ -811,7 +813,7 @@
         <div class="p1-master-bar">
           <div class="p1-stat-chips">
             <span class="badge badge-done">Chính xác: ${acc}% (${st.totalCorrect}/${st.totalAnswered})</span>
-            <span class="streak-pill">🔥 Chuỗi: ${st.streak} (Kỷ lục: ${st.bestStreak})</span>
+            <span class="streak-pill">${ic("actions/flame.png", "ic-sm", 15)}Chuỗi: ${st.streak} (Kỷ lục: ${st.bestStreak})</span>
             <span class="badge badge-warn">SM-2 cần ôn: ${dueCount}</span>
           </div>
           <div class="p1-heatmap">${unitPills}</div>
@@ -832,7 +834,7 @@
               <option value="trap" ${p1.difficulty === "trap" ? "selected" : ""}>Độ khó: Nâng cao</option>
             </select>
             <button type="button" class="btn btn-sm ${!p1.includeExtended ? "btn-done" : ""}" id="p1-ext-toggle" title="Bật/tắt từ mở rộng ngoài bảng Match-up chính">
-              ${!p1.includeExtended ? "📖 Chỉ từ cốt lõi" : "+ Gồm từ mở rộng"}
+              ${!p1.includeExtended ? `${ic("actions/book.png", "ic-sm", 15)}Chỉ từ cốt lõi` : "+ Gồm từ mở rộng"}
             </button>
           </div>
         </div>
@@ -871,7 +873,7 @@
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="timer-clock" id="p1-exam-clock">${clockStr}</span>
             <button type="button" class="btn btn-sm" id="p1-ex-timer-toggle">${p1.examTimerRunning ? "Tạm dừng" : "Bấm giờ 15p"}</button>
-            <button type="button" class="btn btn-sm btn-primary" id="p1-ex-new">↻ Đề mới</button>
+            <button type="button" class="btn btn-sm btn-primary" id="p1-ex-new">${ic("actions/shuffle.png", "ic-sm", 15)}Đề mới</button>
           </div>
         </div>
 
@@ -894,7 +896,7 @@
                           <option value="">--</option>
                           ${letters.map((l) => `<option value="${l}" ${val === l ? "selected" : ""}>${l}</option>`).join("")}
                         </select>
-                        ${ok ? '<span class="badge badge-done">✓</span>' : ""}
+                        ${ok ? `<span class="badge badge-done">${ic("actions/check.png")}</span>` : ""}
                         ${bad ? `<span class="badge badge-error">${it.answer}</span>` : ""}
                       </td>
                       <td><strong>${def.letter}.</strong> ${esc(def.text)}</td>
@@ -923,7 +925,7 @@
                       <div><strong>Câu ${it.num}:</strong> ${esc(it.prompt)}</div>
                       <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                         <input type="text" class="input" style="max-width:260px;" data-p1-ex-gap="${it.num}" value="${esc(val)}" ${p1.examChecked ? "disabled" : ""} />
-                        ${ok ? '<span class="badge badge-done">✓ Chính xác</span>' : ""}
+                        ${ok ? `<span class="badge badge-done">${ic("actions/check.png")}Chính xác</span>` : ""}
                         ${bad ? `<span class="badge badge-error">Đáp án: ${esc(it.answer)}</span>` : ""}
                         ${p1.examChecked ? `<span class="kw-pill">${esc(it.keyword)} (${esc(it.vi)})</span>` : ""}
                       </div>
@@ -975,14 +977,14 @@
       const totalOrig = D.part1.matchupSets.reduce((a, s) => a + s.items.length, 0);
       const subBar = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;align-items:center;">
-          <button type="button" class="btn btn-sm ${p1.muMode === "smart" ? "btn-primary" : ""}" data-p1-mumode="smart">🎯 Phễu 5</button>
-          <button type="button" class="btn btn-sm ${p1.muMode === "orig" ? "btn-primary" : ""}" data-p1-mumode="orig">${D.part1.matchupSets.length} Bảng</button>
-          <button type="button" class="btn btn-sm ${p1.muMode === "gen" ? "btn-primary" : ""}" data-p1-mumode="gen">🔀 Ngẫu nhiên</button>
-          <button type="button" class="btn btn-sm ${p1.muMode === "arena" ? "btn-primary" : ""}" data-p1-mumode="arena">⚡ Nối thẻ</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "smart" ? "btn-primary" : ""}" data-p1-mumode="smart">${ic("nav/part1.png")}Phễu 5</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "orig" ? "btn-primary" : ""}" data-p1-mumode="orig">${ic("ui/list.png")}${D.part1.matchupSets.length} Bảng</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "gen" ? "btn-primary" : ""}" data-p1-mumode="gen">${ic("ui/swap.png")}Ngẫu nhiên</button>
+          <button type="button" class="btn btn-sm ${p1.muMode === "arena" ? "btn-primary" : ""}" data-p1-mumode="arena">${ic("nav/matchup.png")}Nối thẻ</button>
           ${
             p1.muMode !== "arena"
-              ? `<button type="button" class="btn btn-sm ${p1.muAnchor ? "btn-primary" : ""}" id="p1-mu-anchor-toggle" title="Bôi vàng 1–2 từ khóa neo trong định nghĩa">🔦 Neo</button>
-                 <button type="button" class="btn btn-sm ${p1.muInstant ? "btn-done" : ""}" id="p1-mu-instant-toggle" title="Chọn xong 1 câu biết đúng/sai ngay">⚡ Chấm ngay</button>`
+              ? `<button type="button" class="btn btn-sm ${p1.muAnchor ? "btn-primary" : ""}" id="p1-mu-anchor-toggle" title="Bôi vàng 1–2 từ khóa neo trong định nghĩa">${ic("ui/neo.png")}Neo</button>
+                 <button type="button" class="btn btn-sm ${p1.muInstant ? "btn-done" : ""}" id="p1-mu-instant-toggle" title="Chọn xong 1 câu biết đúng/sai ngay">${ic("ui/auto.png")}Chấm ngay</button>`
               : ""
           }
         </div>
@@ -998,10 +1000,10 @@
             <div><strong>Đấu Nối Thẻ (${doneCount}/${p1.arenaPairs.length} cặp)</strong> · Combo: <span class="streak-pill">${p1.arenaCombo}</span> · Lỗi: ${p1.arenaErrors}</div>
             <div style="display:flex;gap:8px;align-items:center;">
               <span class="timer-clock" id="arena-clock">${p1.arenaSec}s</span>
-              <button type="button" class="btn btn-sm btn-primary" id="p1-arena-new">↻ Ván mới</button>
+              <button type="button" class="btn btn-sm btn-primary" id="p1-arena-new">${ic("actions/shuffle.png", "ic-sm", 15)}Ván mới</button>
             </div>
           </div>
-          ${finished ? `<div class="alert alert-done" style="margin-bottom:12px;">🎉 Hoàn thành trong <strong>${p1.arenaSec}s</strong> với ${p1.arenaErrors} lỗi! Bấm "Ván mới" để luyện tiếp.</div>` : ""}
+          ${finished ? `<div class="alert alert-done" style="margin-bottom:12px;">${ic("ui/trophy.png", "ic-sm", 15)}Hoàn thành trong <strong>${p1.arenaSec}s</strong> với ${p1.arenaErrors} lỗi! Bấm "Ván mới" để luyện tiếp.</div>` : ""}
           <div class="match-arena">
             <div class="match-col">
               ${p1.arenaTerms
@@ -1033,8 +1035,8 @@
       const origNavBar = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
           ${D.part1.matchupSets.map((s, i) => `<button type="button" class="btn btn-sm ${p1.muOrigIdx === i ? "btn-primary" : ""}" data-p1-muorig="${i}">${esc(s.shortLabel || `Bảng ${i + 1} (${s.items.length})`)}</button>`).join("")}
-          <button type="button" class="btn btn-sm ${p1.muOrigIdx === "flagged" ? "btn-primary" : ""}" data-p1-muorig="flagged">📌 Bảng ôn (${fs.flaggedCount})</button>
-          <button type="button" class="btn btn-sm ${p1.muOrigIdx === "list" ? "btn-primary" : ""}" data-p1-muorig="list">📋 Full (${fs.total})</button>
+          <button type="button" class="btn btn-sm ${p1.muOrigIdx === "flagged" ? "btn-primary" : ""}" data-p1-muorig="flagged">${ic("ui/pin.png")}Bảng ôn (${fs.flaggedCount})</button>
+          <button type="button" class="btn btn-sm ${p1.muOrigIdx === "list" ? "btn-primary" : ""}" data-p1-muorig="list">${ic("ui/list.png")}Full (${fs.total})</button>
         </div>
       `;
       if (p1.muMode === "orig" && p1.muOrigIdx === "list") {
@@ -1051,11 +1053,11 @@
           ${origNavBar}
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
             <button type="button" class="btn btn-sm ${p1.muListFilter === "all" ? "btn-primary" : ""}" data-p1-mulist-filter="all">Tất cả (${fs.total})</button>
-            <button type="button" class="btn btn-sm ${p1.muListFilter === "flagged" ? "btn-primary" : ""}" data-p1-mulist-filter="flagged">📌 Đã ghim (${fs.flaggedCount})</button>
+            <button type="button" class="btn btn-sm ${p1.muListFilter === "flagged" ? "btn-primary" : ""}" data-p1-mulist-filter="flagged">${ic("ui/pin.png", "ic-sm", 15)}Đã ghim (${fs.flaggedCount})</button>
             <button type="button" class="btn btn-sm ${p1.muListFilter === "unflagged" ? "btn-primary" : ""}" data-p1-mulist-filter="unflagged">Chưa ghim (${fs.total - fs.flaggedCount})</button>
             <input type="search" class="input" id="p1-mulist-search" value="${esc(p1.muListQuery)}" placeholder="Tìm nhanh thuật ngữ / nghĩa..." style="max-width:240px;" />
-            ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm btn-primary" data-p1-muorig="flagged">▶ Làm 📌 Bảng ôn</button>` : ""}
-            ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm" id="p1-mu-unflag-all">✕ Bỏ ghim hết</button>` : ""}
+            ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm btn-primary" data-p1-muorig="flagged">${ic("actions/next.png", "ic-sm", 15)}Làm Bảng ôn</button>` : ""}
+            ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm" id="p1-mu-unflag-all">${ic("actions/cross.png", "ic-sm", 15)}Bỏ ghim hết</button>` : ""}
           </div>
           <div class="table-wrap">
             <table id="p1-mulist-table">
@@ -1068,7 +1070,7 @@
                     const hidden = qLow && !sText.includes(qLow) ? ' style="display:none;"' : "";
                     return `
                       <tr data-search="${esc(sText)}"${hidden}>
-                        <td><button type="button" class="btn btn-sm ${isFl ? "btn-primary" : ""}" data-p1-mu-flag="${esc(v.id)}">${isFl ? "📌 Ghim" : "Ghim"}</button></td>
+                        <td><button type="button" class="btn btn-sm ${isFl ? "btn-primary" : ""}" data-p1-mu-flag="${esc(v.id)}">${isFl ? `${ic("ui/pin.png", "ic-sm", 15)}Ghim` : "Ghim"}</button></td>
                         <td><strong>${esc(v.term)}</strong><br/><span class="badge">U${v.unit}</span></td>
                         <td>${esc(v.vi)}${v.keyword ? `<br/><mark class="mu-anchor">${esc(v.keyword)}</mark>` : ""}</td>
                         <td>${renderDefWithAnchor(v.definition, v.keyword)}</td>
@@ -1086,7 +1088,7 @@
         return `
           ${subBar}
           ${origNavBar}
-          <div class="alert">Chưa có từ nào được ghim. Vào <strong>📋 Full</strong> hoặc bấm nút <strong>📌 Ôn</strong> cạnh bất kỳ thuật ngữ nào để thêm vào bảng ôn riêng này.</div>
+          <div class="alert">Chưa có từ nào được ghim. Vào <strong>${ic("ui/list.png")}Full</strong> hoặc bấm nút <strong>${ic("ui/pin.png")}Ôn</strong> cạnh bất kỳ thuật ngữ nào để thêm vào bảng ôn riêng này.</div>
         `;
       }
       const letters = data.definitions.map((d) => d.letter);
@@ -1100,18 +1102,19 @@
         const pYellow = Math.round((fs.yellow / fs.total) * 100);
         const pRed = Math.round((fs.red / fs.total) * 100);
         modeHeader = `
-          <div class="mu-funnel-card">
+          <div class="mu-funnel-card card-ornate">
+            ${fs.green === fs.total ? `<img class="card-corner-tr" width="32" height="32" src="assets/frames/corner.png" alt="" />` : ""}
             <div class="mu-funnel-top">
               <div>
                 <strong>Phễu 115 câu</strong>
-                ${fs.green === fs.total ? '<span class="badge badge-done" style="margin-left:6px;">🎉 Chắc 100%!</span>' : ""}
+                ${fs.green === fs.total ? `<span class="badge badge-done" style="margin-left:6px;">${ic("ui/crown.png", "ic-sm", 15)}Chắc 100%!</span>` : ""}
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                <button type="button" class="btn btn-sm ${p1.muPreviewOpen ? "btn-primary" : ""}" id="p1-mu-preview-toggle" title="Xem nhanh 5 từ">👁 Xem</button>
-                ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "wrong" ? "btn-primary" : ""}" id="p1-mu-wrong-only">✕ Sai (${fs.wrongCount})</button>` : ""}
-                ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "flagged" ? "btn-primary" : ""}" id="p1-mu-flag-only">📌 Ghim (${fs.flaggedCount})</button>` : ""}
-                <button type="button" class="btn btn-sm" id="p1-open-flagged-list" title="Mở danh sách toàn bộ từ đã ghim">📋 DS Ghim</button>
-                <button type="button" class="btn btn-sm" id="p1-mu-reset-funnel" title="Đặt lại tiến độ phễu">↺</button>
+                <button type="button" class="btn btn-sm ${p1.muPreviewOpen ? "btn-primary" : ""}" id="p1-mu-preview-toggle" title="Xem nhanh 5 từ">${ic("actions/eye.png", "ic-sm", 15)}Xem</button>
+                ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "wrong" ? "btn-primary" : ""}" id="p1-mu-wrong-only">${ic("actions/cross.png", "ic-sm", 15)}Sai (${fs.wrongCount})</button>` : ""}
+                ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.muSmartFilter === "flagged" ? "btn-primary" : ""}" id="p1-mu-flag-only">${ic("ui/pin.png")}Ghim (${fs.flaggedCount})</button>` : ""}
+                <button type="button" class="btn btn-sm" id="p1-open-flagged-list" title="Mở danh sách toàn bộ từ đã ghim">${ic("ui/list.png")}DS Ghim</button>
+                <button type="button" class="btn btn-sm" id="p1-mu-reset-funnel" title="Đặt lại tiến độ phễu">${ic("actions/reset.png", "ic-sm", 15)}</button>
               </div>
             </div>
             <div class="mu-funnel-bar" aria-label="Tiến độ phễu 115 câu">
@@ -1120,10 +1123,10 @@
               <div class="mu-funnel-seg-red" style="width:${pRed}%"></div>
             </div>
             <div class="mu-funnel-badges">
-              <span class="badge badge-done">✓ Chắc 100%: ${fs.green}/${fs.total}</span>
+              <span class="badge badge-done">${ic("actions/check.png", "ic-sm", 15)}Chắc 100%: ${fs.green}/${fs.total}</span>
               <span class="badge badge-warn">◐ Đang nhớ (1/2): ${fs.yellow}</span>
-              <span class="badge badge-error">✕ Sai: ${fs.wrongCount}</span>
-              <span class="badge">📌 Cần ôn: ${fs.flaggedCount}</span>
+              <span class="badge badge-error">${ic("actions/cross.png", "ic-sm", 15)}Sai: ${fs.wrongCount}</span>
+              <span class="badge">${ic("ui/pin.png", "ic-sm", 15)}Cần ôn: ${fs.flaggedCount}</span>
               <span class="badge">Chưa học: ${fs.unseen}</span>
             </div>
             ${
@@ -1131,7 +1134,7 @@
                 ? `<div class="mu-preview-card">
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                       <strong>Xem nhanh 5 từ:</strong>
-                      <button type="button" class="btn btn-sm btn-primary" id="p1-mu-preview-close">✓ Ẩn đi &amp; Nối ngay!</button>
+                      <button type="button" class="btn btn-sm btn-primary" id="p1-mu-preview-close">${ic("actions/check.png", "ic-sm", 15)}Ẩn đi &amp; Nối ngay!</button>
                     </div>
                     ${data.items.map((it) => `<div><strong>${it.num}. ${esc(it.term)}</strong>${it.vi ? ` — <em>${esc(it.vi)}</em>` : ""}${it.keyword ? ` · Neo: <mark class="mu-anchor">${esc(it.keyword)}</mark>` : ""}</div>`).join("")}
                   </div>`
@@ -1142,10 +1145,10 @@
       } else if (p1.muMode === "orig") {
         modeHeader = `
           ${origNavBar}
-          <div style="font-weight:600;margin-bottom:10px;color:var(--text-muted);">${esc(data.title || "")}</div>
+          <div class="card-ornate" style="font-weight:600;margin-bottom:10px;color:var(--text-muted);">${p1.muOrigIdx === "flagged" ? `<img class="card-bookmark-tag" width="20" height="26" src="assets/frames/bookmark.png" alt="" />` : ""}${esc(data.title || "")}</div>
         `;
       } else {
-        modeHeader = `<div style="margin-bottom:12px;"><button type="button" class="btn btn-sm btn-primary" id="p1-mu-regen">↻ Sinh bảng mới (${p1.muGenData.items.length} cặp)</button></div>`;
+        modeHeader = `<div style="margin-bottom:12px;"><button type="button" class="btn btn-sm btn-primary" id="p1-mu-regen">${ic("actions/shuffle.png", "ic-sm", 15)}Sinh bảng mới (${p1.muGenData.items.length} cặp)</button></div>`;
       }
 
       return `
@@ -1171,25 +1174,25 @@
                   const confused = bad && val ? data.items.find((x) => x.answer === val) : null;
                   const contrastRow = bad
                     ? `<tr class="mu-contrast-row"><td colspan="3">
-                        <div><strong>✓ Đáp án đúng (${it.answer}):</strong> ${esc(it.term)}${it.vi ? ` <em>(${esc(it.vi)})</em>` : ""}${it.keyword ? ` · Neo: <mark class="mu-anchor">${esc(it.keyword)}</mark>` : ""}</div>
-                        ${confused ? `<div style="margin-top:4px;"><strong>✕ Chọn nhầm (${val}):</strong> ${esc(confused.term)}${confused.vi ? ` <em>(${esc(confused.vi)})</em>` : ""}${confused.keyword ? ` · Neo: <mark class="mu-anchor">${esc(confused.keyword)}</mark>` : ""}</div>` : ""}
+                        <div><strong>${ic("actions/check.png", "ic-sm", 15)}Đáp án đúng (${it.answer}):</strong> ${esc(it.term)}${it.vi ? ` <em>(${esc(it.vi)})</em>` : ""}${it.keyword ? ` · Neo: <mark class="mu-anchor">${esc(it.keyword)}</mark>` : ""}</div>
+                        ${confused ? `<div style="margin-top:4px;"><strong>${ic("actions/cross.png", "ic-sm", 15)}Chọn nhầm (${val}):</strong> ${esc(confused.term)}${confused.vi ? ` <em>(${esc(confused.vi)})</em>` : ""}${confused.keyword ? ` · Neo: <mark class="mu-anchor">${esc(confused.keyword)}</mark>` : ""}</div>` : ""}
                       </td></tr>`
                     : "";
                   const analysisRow = showFeedback && isAnalyzed && correctDef
                     ? `<tr class="mu-analysis-row"><td colspan="3">
                         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                          <strong>🔍 Phân tích: ${esc(it.term)}</strong>
+                          <strong>${ic("actions/search.png", "ic-sm", 15)}Phân tích: ${esc(it.term)}</strong>
                           ${it.vi ? `<span>— <em>${esc(it.vi)}</em></span>` : ""}
                         </div>
                         <div style="margin-top:4px;"><strong>Mẹo chốt 2 giây:</strong> Gặp từ khóa neo ${it.keyword ? `<mark class="mu-anchor">${esc(it.keyword)}</mark>` : "<em>trong định nghĩa</em>"} → chốt ngay <strong>${esc(it.term)}</strong>.</div>
                         <div style="margin-top:4px;"><strong>Định nghĩa chuẩn (${it.answer}):</strong> ${renderDefWithAnchor(correctDef.text, it.keyword, true)}</div>
-                        ${cp ? `<div style="margin-top:4px;">⚠️ <strong>Cặp dễ nhầm (${esc(cp.pair)}):</strong> ${esc(cp.leftHint)} ⇄ ${esc(cp.rightHint)}</div>` : ""}
+                        ${cp ? `<div style="margin-top:4px;">${ic("actions/warn.png", "ic-sm", 15)}<strong>Cặp dễ nhầm (${esc(cp.pair)}):</strong> ${esc(cp.leftHint)} ⇄ ${esc(cp.rightHint)}</div>` : ""}
                       </td></tr>`
                     : "";
                   const rowTools = (showFeedback || it.vocabId)
                     ? `<div class="mu-row-tools">
-                        ${showFeedback ? `<button type="button" class="mu-mini-btn ${isAnalyzed ? "active" : ""}" data-p1-mu-analyze="${it.num}">🔍 Phân tích</button>` : ""}
-                        ${it.vocabId ? `<button type="button" class="mu-mini-btn ${isFlagged ? "flagged" : ""}" data-p1-mu-flag="${esc(it.vocabId)}" title="Đánh dấu cần ôn lại">${isFlagged ? "📌 Đã ghim" : "📌 Ôn"}</button>` : ""}
+                        ${showFeedback ? `<button type="button" class="mu-mini-btn ${isAnalyzed ? "active" : ""}" data-p1-mu-analyze="${it.num}">${ic("actions/search.png", "ic-sm", 15)}Phân tích</button>` : ""}
+                        ${it.vocabId ? `<button type="button" class="mu-mini-btn ${isFlagged ? "flagged" : ""}" data-p1-mu-flag="${esc(it.vocabId)}" title="Đánh dấu cần ôn lại">${ic("ui/pin.png", "ic-sm", 15)}${isFlagged ? "Đã ghim" : "Ôn"}</button>` : ""}
                       </div>`
                     : "";
                   return `
@@ -1200,7 +1203,7 @@
                           <option value="">--</option>
                           ${letters.map((l) => `<option value="${l}" ${val === l ? "selected" : ""}>${l}</option>`).join("")}
                         </select>
-                        ${ok ? '<span class="badge badge-done" style="margin-top:4px;">✓ Đúng</span>' : ""}
+                        ${ok ? `<span class="badge badge-done" style="margin-top:4px;">${ic("actions/check.png", "ic-sm", 15)}Đúng</span>` : ""}
                         ${bad ? `<span class="badge badge-error" style="margin-top:4px;">Sai · Đáp án: ${it.answer}</span>` : ""}
                       </td>
                       <td><strong>${def.letter}.</strong> ${renderDefWithAnchor(def.text, defOwner?.keyword)}</td>
@@ -1215,11 +1218,11 @@
         </div>
         <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" id="p1-mu-check" ${p1.muChecked ? "disabled" : ""}>Chấm điểm</button>
-          ${p1.muChecked ? `<button type="button" class="btn" id="p1-mu-analyze-all">${data.items.every((it) => p1.muAnalyzed[it.num]) ? "Ẩn phân tích" : "🔍 Phân tích tất cả"}</button>` : ""}
+          ${p1.muChecked ? `<button type="button" class="btn" id="p1-mu-analyze-all">${data.items.every((it) => p1.muAnalyzed[it.num]) ? "Ẩn phân tích" : `${ic("actions/search.png", "ic-sm", 15)}Phân tích tất cả`}</button>` : ""}
           ${
             p1.muMode === "smart"
-              ? `<button type="button" class="btn ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-smart-next">▶ Tiếp 5 →</button>`
-              : `<button type="button" class="btn" id="p1-mu-reset">🔀 Làm lại</button>`
+              ? `<button type="button" class="btn ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-smart-next">${ic("actions/next.png", "ic-sm", 15)}Tiếp 5</button>`
+              : `<button type="button" class="btn" id="p1-mu-reset">${ic("actions/shuffle.png", "ic-sm", 15)}Làm lại</button>`
           }
           ${p1.muChecked ? `<span class="badge badge-done">Đúng ${okCount} / ${data.items.length}</span>` : ""}
         </div>
@@ -1243,7 +1246,7 @@
           ${
             p1.gapMode === "orig"
               ? D.part1.gapSets.map((g, i) => `<button type="button" class="btn btn-sm ${p1.gapOrigIdx === i ? "btn-done" : ""}" data-p1-gaporig="${i}">${esc(g.title)}</button>`).join("")
-              : `<button type="button" class="btn btn-sm" id="p1-gap-regen">↻ Sinh bộ Cloze mới</button>`
+              : `<button type="button" class="btn btn-sm" id="p1-gap-regen">${ic("actions/shuffle.png")}Sinh bộ Cloze mới</button>`
           }
         </div>
         <div class="alert" style="margin-bottom:12px;">
@@ -1260,7 +1263,7 @@
                 <div><strong>Câu ${it.num}:</strong> ${esc(it.prompt)}</div>
                 <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                   <input type="text" class="input" style="max-width:260px;" data-p1-gap-in="${it.num}" value="${esc(val)}" placeholder="Nhập hoặc bấm từ trong Word Box..." ${p1.gapChecked ? "disabled" : ""} />
-                  ${ok ? '<span class="badge badge-done">✓ Đúng</span>' : ""}
+                  ${ok ? `<span class="badge badge-done">${ic("actions/check.png")}Đúng</span>` : ""}
                   ${bad ? `<span class="badge badge-error">Đáp án: ${esc(it.answer)}</span>` : ""}
                 </div>
               </div>
@@ -1281,7 +1284,7 @@
 
       const controls = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center;">
-          <button type="button" class="btn btn-sm ${p1.abcdMode === "funnel120" ? "btn-primary" : ""}" data-p1-abcdmode="funnel120">⚡ Phễu 120</button>
+          <button type="button" class="btn btn-sm ${p1.abcdMode === "funnel120" ? "btn-primary" : ""}" data-p1-abcdmode="funnel120">${ic("nav/funnel120.png")}Phễu 120</button>
           <button type="button" class="btn btn-sm ${p1.abcdMode === "orig" ? "btn-primary" : ""}" data-p1-abcdmode="orig">Gốc (${D.part1.abcdItems.length})</button>
           <button type="button" class="btn btn-sm ${p1.abcdMode === "gen" ? "btn-primary" : ""}" data-p1-abcdmode="gen">∞ 3 Chiều</button>
           ${
@@ -1292,14 +1295,14 @@
                   <option value="term2def" ${p1.abcdDir === "term2def" ? "selected" : ""}>Thuật ngữ → Định nghĩa</option>
                   <option value="kw2term" ${p1.abcdDir === "kw2term" ? "selected" : ""}>Từ khóa 2 giây → Thuật ngữ</option>
                 </select>
-                <button type="button" class="btn btn-sm" id="p1-abcd-regen">↻ Sinh bộ mới</button>
+                <button type="button" class="btn btn-sm" id="p1-abcd-regen">${ic("actions/shuffle.png")}Sinh bộ mới</button>
               `
               : ""
           }
           ${
             p1.abcdMode !== "funnel120"
               ? `<button type="button" class="btn btn-sm ${p1.abcdView === "rapid" ? "btn-done" : ""}" id="p1-abcd-view-toggle">
-                  ${p1.abcdView === "rapid" ? "⚡ Luyện Nhanh 1-câu" : "Luyện Nhanh 1-câu"}
+                  ${ic("nav/funnel120.png")}Luyện Nhanh 1-câu
                 </button>`
               : ""
           }
@@ -1414,17 +1417,17 @@
         <div class="mu-funnel-card">
           <div class="mu-funnel-top">
             <div>
-              <strong>⚡ Phễu 120</strong>
-              ${fs.green === fs.total ? '<span class="badge badge-done" style="margin-left:6px;">🎉 Thuộc 100%!</span>' : ""}
+              <strong>${ic("nav/funnel120.png")}Phễu 120</strong>
+              ${fs.green === fs.total ? `<span class="badge badge-done" style="margin-left:6px;">${ic("ui/crown.png")}Thuộc 100%!</span>` : ""}
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <button type="button" class="btn btn-sm ${p1.f120Dir === "term2def" ? "btn-primary" : ""}" id="p1-f120-dir" title="Đổi chiều hỏi">${isDef2Term ? "⇄ Nghĩa → Từ" : "⇄ Từ → Nghĩa"}</button>
-              <button type="button" class="btn btn-sm ${p1.f120Auto ? "btn-primary" : ""}" id="p1-f120-auto" title="Chọn đúng tự động qua câu tiếp theo">⏩ Tự chuyển</button>
-              <button type="button" class="btn btn-sm ${p1.f120Anchor ? "btn-primary" : ""}" id="p1-f120-anchor" title="Bôi vàng từ khóa neo">🔦 Neo</button>
-              ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "wrong" ? "btn-primary" : ""}" id="p1-f120-wrong">✕ Sai (${fs.wrongCount})</button>` : ""}
-              ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "flagged" ? "btn-primary" : ""}" id="p1-f120-flag">📌 Ghim (${fs.flaggedCount})</button>` : ""}
-              <button type="button" class="btn btn-sm" id="p1-open-flagged-list" title="Mở danh sách toàn bộ từ đã ghim">📋 DS Ghim</button>
-              <button type="button" class="btn btn-sm" id="p1-f120-reset" title="Đặt lại tiến độ phễu 120 từ">↺</button>
+              <button type="button" class="btn btn-sm ${p1.f120Dir === "term2def" ? "btn-primary" : ""}" id="p1-f120-dir" title="Đổi chiều hỏi">${ic("ui/swap.png")}${isDef2Term ? "Nghĩa → Từ" : "Từ → Nghĩa"}</button>
+              <button type="button" class="btn btn-sm ${p1.f120Auto ? "btn-primary" : ""}" id="p1-f120-auto" title="Chọn đúng tự động qua câu tiếp theo">${ic("ui/auto.png")}Tự chuyển</button>
+              <button type="button" class="btn btn-sm ${p1.f120Anchor ? "btn-primary" : ""}" id="p1-f120-anchor" title="Bôi vàng từ khóa neo">${ic("ui/neo.png")}Neo</button>
+              ${fs.wrongCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "wrong" ? "btn-primary" : ""}" id="p1-f120-wrong">${ic("actions/cross.png", "ic-sm", 15)}Sai (${fs.wrongCount})</button>` : ""}
+              ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm ${p1.f120Filter === "flagged" ? "btn-primary" : ""}" id="p1-f120-flag">${ic("ui/pin.png")}Ghim (${fs.flaggedCount})</button>` : ""}
+              <button type="button" class="btn btn-sm" id="p1-open-flagged-list" title="Mở danh sách toàn bộ từ đã ghim">${ic("ui/list.png")}DS Ghim</button>
+              <button type="button" class="btn btn-sm" id="p1-f120-reset" title="Đặt lại tiến độ phễu 120 từ">${ic("actions/reset.png", "ic-sm", 15)}</button>
             </div>
           </div>
           <div class="mu-funnel-bar" aria-label="Tiến độ phễu 120 từ">
@@ -1432,9 +1435,9 @@
             <div class="mu-funnel-seg-red" style="width:${pRed}%"></div>
           </div>
           <div class="mu-funnel-badges">
-            <span class="badge badge-done">✓ Thuộc: ${fs.green}/${fs.total}</span>
-            <span class="badge badge-error">✕ Sai: ${fs.wrongCount}</span>
-            <span class="badge">📌 Ghim: ${fs.flaggedCount}</span>
+            <span class="badge badge-done">${ic("actions/check.png", "ic-sm", 15)}Thuộc: ${fs.green}/${fs.total}</span>
+            <span class="badge badge-error">${ic("actions/cross.png", "ic-sm", 15)}Sai: ${fs.wrongCount}</span>
+            <span class="badge">${ic("ui/pin.png", "ic-sm", 15)}Ghim: ${fs.flaggedCount}</span>
             <span class="badge">Chưa học: ${fs.unseen}</span>
           </div>
         </div>
@@ -1463,17 +1466,17 @@
           <div class="alert ${isOk ? "alert-done" : "alert-error"}" style="margin-top:12px;">
             ${
               isOk
-                ? `<div><strong>✓ Chính xác!</strong> ${esc(v.term)} — <em>${esc(v.vi)}</em>${v.keyword ? ` · <mark class="mu-anchor">${esc(v.keyword)}</mark>` : ""}</div>`
-                : `<div><strong>✕ Chọn nhầm (${p1.f120Picked})!</strong> Từ này quay lại vòng ôn.</div>
-                   <div style="margin-top:6px;"><strong>✓ Đáp án đúng (${cur.answerLetter}):</strong> ${esc(v.term)} — <em>${esc(v.vi)}</em>${v.keyword ? ` · <mark class="mu-anchor">${esc(v.keyword)}</mark>` : ""}</div>
-                   ${pickedOpt ? `<div style="margin-top:4px;"><strong>✕ Vừa chọn nhầm (${pickedOpt.letter}):</strong> ${esc(pickedOpt.vocab.term)} — <em>${esc(pickedOpt.vocab.vi)}</em>${pickedOpt.vocab.keyword ? ` · <mark class="mu-anchor">${esc(pickedOpt.vocab.keyword)}</mark>` : ""}</div>` : ""}`
+                ? `<div><strong>${ic("actions/check.png", "ic-sm", 15)}Chính xác!</strong> ${esc(v.term)} — <em>${esc(v.vi)}</em>${v.keyword ? ` · <mark class="mu-anchor">${esc(v.keyword)}</mark>` : ""}</div>`
+                : `<div><strong>${ic("actions/cross.png", "ic-sm", 15)}Chọn nhầm (${p1.f120Picked})!</strong> Từ này quay lại vòng ôn.</div>
+                   <div style="margin-top:6px;"><strong>${ic("actions/check.png", "ic-sm", 15)}Đáp án đúng (${cur.answerLetter}):</strong> ${esc(v.term)} — <em>${esc(v.vi)}</em>${v.keyword ? ` · <mark class="mu-anchor">${esc(v.keyword)}</mark>` : ""}</div>
+                   ${pickedOpt ? `<div style="margin-top:4px;"><strong>${ic("actions/cross.png", "ic-sm", 15)}Vừa chọn nhầm (${pickedOpt.letter}):</strong> ${esc(pickedOpt.vocab.term)} — <em>${esc(pickedOpt.vocab.vi)}</em>${pickedOpt.vocab.keyword ? ` · <mark class="mu-anchor">${esc(pickedOpt.vocab.keyword)}</mark>` : ""}</div>` : ""}`
             }
           </div>
           <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <div style="display:flex;gap:8px;">
-              <button type="button" class="btn btn-sm ${isFlagged ? "btn-primary" : ""}" id="p1-f120-pin">${isFlagged ? "📌 Đã ghim" : "📌 Ghim"}</button>
+              <button type="button" class="btn btn-sm ${isFlagged ? "btn-primary" : ""}" id="p1-f120-pin">${ic("ui/pin.png", "ic-sm", 15)}${isFlagged ? "Đã ghim" : "Ghim"}</button>
             </div>
-            <button type="button" class="btn btn-primary" id="p1-f120-next">Tiếp →</button>
+            <button type="button" class="btn btn-primary" id="p1-f120-next">${ic("actions/next.png", "ic-sm", 15)}Tiếp</button>
           </div>
         `
         : "";
@@ -1593,13 +1596,13 @@
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
           <h3 style="margin:0;">Kho Câu Hay Sai (${s.wrongBank.length} câu) &amp; Ôn SM-2</h3>
           <div style="display:flex;gap:8px;">
-            <button type="button" class="btn btn-sm btn-primary" id="p1-sm2-drill">⚡ Ôn nhóm từ SM-2 yếu nhất</button>
+            <button type="button" class="btn btn-sm btn-primary" id="p1-sm2-drill">${ic("nav/funnel120.png")}Ôn nhóm từ SM-2 yếu nhất</button>
             ${s.wrongBank.length ? `<button type="button" class="btn btn-sm" id="p1-wrong-clear-all">Xóa sạch kho</button>` : ""}
           </div>
         </div>
         ${
           !s.wrongBank.length
-            ? `<div class="alert alert-done">Kho câu sai đang trống — làm tốt lắm!</div>`
+            ? `<div class="alert alert-done" style="text-align:center;"><img class="spot-empty" width="88" height="70" src="assets/spots/zen.png" alt="" />Kho câu sai đang trống — làm tốt lắm!</div>`
             : s.wrongBank
                 .map(
                   (w) => `
@@ -1609,7 +1612,7 @@
                       <div style="margin-top:4px;font-weight:600;">${esc(w.prompt)}</div>
                       <div style="font-size:0.86rem;color:var(--done);margin-top:4px;">Đáp án: <strong>${esc(w.answer)}</strong> ${w.hint ? `· <span class="kw-pill">${esc(w.hint)}</span>` : ""}</div>
                     </div>
-                    <button type="button" class="btn btn-sm btn-done" data-clear-wrong="${esc(w.id)}">✓ Đã nhớ</button>
+                    <button type="button" class="btn btn-sm btn-done" data-clear-wrong="${esc(w.id)}">${ic("actions/check.png", "ic-sm", 15)}Đã nhớ</button>
                   </div>
                 `
                 )
@@ -1634,17 +1637,17 @@
           <div>
             <h1 class="section-title">Part I · Vocabulary (3.0đ)</h1>
           </div>
-          <button type="button" class="btn btn-sm ${p1.showTopDash ? "btn-primary" : ""}" id="p1-toggle-dash" title="Mở/ẩn thống kê &amp; bộ lọc Unit">⚙️</button>
+          <button type="button" class="btn btn-sm ${p1.showTopDash ? "btn-primary" : ""}" id="p1-toggle-dash" title="Mở/ẩn thống kê &amp; bộ lọc Unit">${ic("actions/gear.png", "ic-sm", 15)}</button>
         </div>
         ${p1.showTopDash ? renderTopDashboard() : ""}
         <div class="card">
           <div class="sub-tabs">
-            <button type="button" class="sub-tab ${p1.sub === "exam" ? "active" : ""}" data-p1sub="exam">Đề 3.0đ</button>
-            <button type="button" class="sub-tab ${p1.sub === "matchup" ? "active" : ""}" data-p1sub="matchup">Match-up</button>
-            <button type="button" class="sub-tab ${p1.sub === "gaps" ? "active" : ""}" data-p1sub="gaps">Gaps</button>
-            <button type="button" class="sub-tab ${p1.sub === "abcd" ? "active" : ""}" data-p1sub="abcd">ABCD</button>
-            <button type="button" class="sub-tab ${p1.sub === "duel" ? "active" : ""}" data-p1sub="duel">10 Cặp</button>
-            <button type="button" class="sub-tab ${p1.sub === "wrong" ? "active" : ""}" data-p1sub="wrong">Sai (${s.wrongBank.length})</button>
+            <button type="button" class="sub-tab ${p1.sub === "exam" ? "active" : ""}" data-p1sub="exam">${ic("nav/mock.png")}Đề 3.0đ</button>
+            <button type="button" class="sub-tab ${p1.sub === "matchup" ? "active" : ""}" data-p1sub="matchup">${ic("nav/matchup.png")}Match-up</button>
+            <button type="button" class="sub-tab ${p1.sub === "gaps" ? "active" : ""}" data-p1sub="gaps">${ic("nav/gaps.png")}Gaps</button>
+            <button type="button" class="sub-tab ${p1.sub === "abcd" ? "active" : ""}" data-p1sub="abcd">${ic("nav/abcd.png")}ABCD</button>
+            <button type="button" class="sub-tab ${p1.sub === "duel" ? "active" : ""}" data-p1sub="duel">${ic("nav/duel.png")}10 Cặp</button>
+            <button type="button" class="sub-tab ${p1.sub === "wrong" ? "active" : ""}" data-p1sub="wrong">${ic("nav/wrong.png")}Sai (${s.wrongBank.length})</button>
           </div>
           ${content}
         </div>

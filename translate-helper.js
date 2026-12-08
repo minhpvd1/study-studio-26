@@ -169,7 +169,7 @@
       selPop.style.left = `${Math.min(window.innerWidth - 365, Math.max(12, rect.left + window.scrollX))}px`;
       selPop.innerHTML = `
         <div class="vi-trans-head">
-          <span>🇻🇳 Dịch tự động</span>
+          <span><img class="ic-sm" width="15" height="15" src="assets/actions/translate.png" alt="" /> Dịch tự động</span>
           <div class="vi-trans-actions">
             <button type="button" class="vi-mini-btn" id="vi-pop-close">×</button>
           </div>

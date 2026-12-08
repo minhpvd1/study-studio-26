@@ -92,6 +92,9 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
 
+  const ic = (path, cls = "ic", w = 18) =>
+    `<img class="${cls}" width="${w}" height="${w}" src="assets/${path}" alt="" />`;
+
   function showToast(msg) {
     const el = document.getElementById("toast");
     el.textContent = msg;
@@ -160,7 +163,7 @@
     const chillBtn = document.getElementById("btn-chill-toggle");
     if (chillBtn) {
       chillBtn.classList.toggle("active", density === "chill");
-      chillBtn.textContent = density === "chill" ? "Đang gọn" : "Gọn";
+      chillBtn.innerHTML = `${ic("actions/compact.png", "ic-sm", 15)}${density === "chill" ? "Đang gọn" : "Gọn"}`;
     }
 
     document.getElementById("font-size-val").textContent = `${fontSize}px`;
@@ -169,7 +172,7 @@
     document.getElementById("range-warmth").value = warmth;
 
     const cycleBtn = document.getElementById("btn-layout-cycle");
-    if (cycleBtn) cycleBtn.textContent = `⬌ ${LAYOUT_LABELS[layout] || "Vừa"}`;
+    if (cycleBtn) cycleBtn.innerHTML = `${ic("actions/expand.png", "ic-sm", 15)}${LAYOUT_LABELS[layout] || "Vừa"}`;
 
     document.querySelectorAll("#theme-grid .theme-chip").forEach((b) => {
       b.classList.toggle("active", b.dataset.themeVal === theme);
@@ -228,37 +231,41 @@
 
     return `
       <div class="section-header">
-        <div>
+        <div class="section-title-wrap">
+          <img class="spot-hero" width="74" height="56" src="assets/spots/desk.png" alt="" />
           <h1 class="section-title">Ôn Thi Tiếng Anh Kinh Doanh</h1>
         </div>
-        <button type="button" class="btn btn-primary" data-go="mock">Làm ngay Đề Thi Thử 75p →</button>
+        <button type="button" class="btn btn-primary" data-go="mock">${ic("nav/mock.png")}Đề Thi Thử 75p →</button>
       </div>
 
       <div class="grid-4" style="margin-bottom:16px;">
         <div class="stat-card">
-          <div class="stat-label">Từ vựng đã thuộc</div>
+          <div class="stat-label">${ic("nav/vocab.png", "ic-sm", 15)}Từ vựng đã thuộc</div>
           <div class="stat-value">${mastered} / ${D.vocab.length}</div>
           <div class="stat-hint">Từ khóa bắt nhanh 2 giây</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Reading đã nắm</div>
+          <div class="stat-label">${ic("nav/part2.png", "ic-sm", 15)}Reading đã nắm</div>
           <div class="stat-value">${doneRead} / ${totalRead}</div>
           <div class="stat-hint">9 bài đọc phủ đủ 10 Units</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Điểm thi thử cao nhất</div>
+          <div class="stat-label">${ic("ui/trophy.png", "ic-sm", 15)}Điểm thi thử cao nhất</div>
           <div class="stat-value">${bestMock}${bestMock !== "—" ? "đ" : ""}</div>
           <div class="stat-hint">${state.mockHistory.length} lượt đã chấm</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Kho câu hay sai</div>
+          <div class="stat-label">${ic("nav/wrong.png", "ic-sm", 15)}Kho câu hay sai</div>
           <div class="stat-value">${state.wrongBank.length}</div>
           <div class="stat-hint"><button type="button" class="btn btn-sm" id="btn-go-wrong">Ôn lại câu sai</button></div>
         </div>
       </div>
 
+      <img class="editorial-divider" width="240" height="18" src="assets/frames/divider.png" alt="" />
+
       <div class="grid-2">
-        <div class="card">
+        <div class="card card-ornate">
+          <img class="card-corner-tr" width="32" height="32" src="assets/frames/corner.png" alt="" />
           <h2 style="margin-top:0;font-size:1.1rem;">Cấu trúc đề thi chuẩn 75 phút (10.0 điểm)</h2>
           <div class="table-wrap">
             <table>
@@ -371,7 +378,7 @@
                     <tr>
                       <td>
                         <strong>${esc(v.term)}</strong><br/>
-                        <span class="badge">Unit ${v.unit}</span>
+                        <span class="badge">${ic(`units/u${v.unit}.png`, "ic-sm", 15)}Unit ${v.unit}</span>
                       </td>
                       <td>${esc(v.vi)}</td>
                       <td><span class="kw-pill">${esc(v.keyword)}</span></td>
@@ -379,7 +386,7 @@
                       <td>
                         <div style="display:flex;flex-direction:column;gap:5px;">
                           <button type="button" class="btn btn-sm ${done ? "btn-done" : ""}" data-toggle-vocab="${esc(v.id)}">
-                            ${done ? "✓ Đã thuộc" : "Đánh dấu"}
+                            ${done ? `${ic("actions/check.png", "ic-sm", 15)}Đã thuộc` : "Đánh dấu"}
                           </button>
                         </div>
                       </td>
@@ -401,7 +408,7 @@
         bodyHtml = `
           <div class="flashcard-wrap">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <span class="badge">Thẻ ${ui.fcIndex + 1} / ${list.length} · Unit ${cur.unit}</span>
+              <span class="badge">${ic(`units/u${cur.unit}.png`, "ic-sm", 15)}Thẻ ${ui.fcIndex + 1} / ${list.length} · Unit ${cur.unit}</span>
               <span style="font-size:0.82rem;color:var(--ink-secondary);">Bấm vào thẻ hoặc nhấn <code>Space</code> để lật</span>
             </div>
             <div class="flashcard" id="flashcard-box">
@@ -509,9 +516,9 @@
 
       <div class="card">
         <div class="sub-tabs">
-          <button type="button" class="sub-tab ${ui.vocabMode === "table" ? "active" : ""}" data-vmode="table">Sổ tay 2 giây</button>
-          <button type="button" class="sub-tab ${ui.vocabMode === "flashcard" ? "active" : ""}" data-vmode="flashcard">Flashcard lật thẻ</button>
-          <button type="button" class="sub-tab ${ui.vocabMode === "quiz" ? "active" : ""}" data-vmode="quiz">Luyện bắt từ khóa (Ngẫu nhiên)</button>
+          <button type="button" class="sub-tab ${ui.vocabMode === "table" ? "active" : ""}" data-vmode="table">${ic("actions/book.png", "ic-sm", 15)}Sổ tay 2 giây</button>
+          <button type="button" class="sub-tab ${ui.vocabMode === "flashcard" ? "active" : ""}" data-vmode="flashcard">${ic("themes/flashcard.png", "ic-sm", 15)}Flashcard lật thẻ</button>
+          <button type="button" class="sub-tab ${ui.vocabMode === "quiz" ? "active" : ""}" data-vmode="quiz">${ic("actions/shuffle.png", "ic-sm", 15)}Luyện bắt từ khóa</button>
         </div>
 
         ${
@@ -732,7 +739,7 @@
           <div>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
               <h3 style="margin:0;">Bài mẫu chuẩn (Sẵn sàng học thuộc)</h3>
-              <button type="button" class="btn btn-sm btn-primary" id="btn-copy-writing">Sao chép</button>
+              <button type="button" class="btn btn-sm btn-primary" id="btn-copy-writing">${ic("actions/copy.png", "ic-sm", 15)}Sao chép</button>
             </div>
             <div class="mono-preview">${esc(preview)}</div>
           </div>
@@ -774,17 +781,18 @@
 
     return `
       <div class="section-header">
-        <div>
+        <div class="section-title-wrap">
+          <img class="spot-hero" width="74" height="56" src="assets/spots/writing.png" alt="" />
           <h1 class="section-title">Part III · Writing (4.0đ)</h1>
         </div>
       </div>
 
       <div class="card">
         <div class="sub-tabs">
-          <button type="button" class="sub-tab ${ui.part3Sub === "cv" ? "active" : ""}" data-p3sub="cv">CV Siêu Chung (80%)</button>
-          <button type="button" class="sub-tab ${ui.part3Sub === "cover" ? "active" : ""}" data-p3sub="cover">Cover Letter</button>
-          <button type="button" class="sub-tab ${ui.part3Sub === "email" ? "active" : ""}" data-p3sub="email">Business Email (6 dạng)</button>
-          <button type="button" class="sub-tab ${ui.part3Sub === "drill" ? "active" : ""}" data-p3sub="drill">Luyện tự viết &amp; Chấm điểm</button>
+          <button type="button" class="sub-tab ${ui.part3Sub === "cv" ? "active" : ""}" data-p3sub="cv">${ic("themes/cv.png", "ic-sm", 15)}CV Siêu Chung (80%)</button>
+          <button type="button" class="sub-tab ${ui.part3Sub === "cover" ? "active" : ""}" data-p3sub="cover">${ic("themes/cover_letter.png", "ic-sm", 15)}Cover Letter</button>
+          <button type="button" class="sub-tab ${ui.part3Sub === "email" ? "active" : ""}" data-p3sub="email">${ic("themes/email.png", "ic-sm", 15)}Business Email (6 dạng)</button>
+          <button type="button" class="sub-tab ${ui.part3Sub === "drill" ? "active" : ""}" data-p3sub="drill">${ic("nav/part3.png", "ic-sm", 15)}Luyện tự viết &amp; Chấm điểm</button>
         </div>
         ${body}
       </div>
@@ -827,7 +835,8 @@
 
     return `
       <div class="section-header">
-        <div>
+        <div class="section-title-wrap">
+          <img class="spot-hero" width="74" height="56" src="assets/spots/exam.png" alt="" />
           <h1 class="section-title">5 Đề Thi Thử (75 phút · 10.0đ)</h1>
         </div>
       </div>
@@ -900,7 +909,7 @@
                       <div><strong>${it.num}.</strong> ${esc(it.prompt)}</div>
                       <div style="display:flex;gap:8px;align-items:center;margin-top:6px;">
                         <input type="text" class="input" style="max-width:240px;" data-m-gap="${it.num}" value="${esc(val)}" ${ui.mockP1Checked ? "disabled" : ""} />
-                        ${ok ? '<span class="badge badge-done">✓ Đúng</span>' : ""}
+                        ${ok ? `<span class="badge badge-done">${ic("actions/check.png", "ic-sm", 15)}Đúng</span>` : ""}
                         ${bad ? `<span class="badge badge-error">Đáp án: ${esc(it.answer)}</span>` : ""}
                       </div>
                     </div>
@@ -951,7 +960,7 @@
                 <textarea class="textarea" rows="2" data-m-p2="${q.num}" placeholder="Nhập câu trả lời...">${esc(ui.mockP2User[q.num] || "")}</textarea>
                 <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;">
                   <button type="button" class="btn btn-sm" data-m-p2rev="${q.num}">${rev ? "Ẩn đáp án" : "Xem đáp án"}</button>
-                  <button type="button" class="btn btn-sm ${selfOk ? "btn-done" : ""}" data-m-p2ok="${q.num}">${selfOk ? "✓ Tự chấm +0.5đ" : "Chấm đúng (+0.5đ)"}</button>
+                  <button type="button" class="btn btn-sm ${selfOk ? "btn-done" : ""}" data-m-p2ok="${q.num}">${selfOk ? `${ic("actions/check.png", "ic-sm", 15)}Tự chấm +0.5đ` : "Chấm đúng (+0.5đ)"}</button>
                 </div>
                 ${rev ? `<div class="answer-reveal"><strong>Đáp án:</strong> ${esc(q.answer)}</div>` : ""}
               </div>
