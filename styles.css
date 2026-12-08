@@ -1180,3 +1180,36 @@ html[data-density="chill"] .sub-tabs {
   font-size: 0.88rem;
   line-height: 1.65;
 }
+
+/* Layout Stability (Zero-Jump) */
+html {
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+}
+.app-main {
+  min-height: calc(100vh - var(--topbar-h));
+}
+.nav-tab, .sub-tab, .pill-btn, .btn, .badge {
+  white-space: nowrap;
+}
+.option-btn {
+  min-height: 46px;
+  font-weight: 500;
+}
+.option-btn.selected,
+.option-btn.correct,
+.option-btn.wrong {
+  font-weight: 500;
+}
+.f120-prompt {
+  min-height: 3.4em;
+}
+.mu-stable-table {
+  table-layout: fixed;
+  width: 100%;
+}
+.mu-stable-table td,
+.mu-stable-table th {
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+}

@@ -1152,8 +1152,8 @@
         ${subBar}
         ${modeHeader}
         <div class="table-wrap">
-          <table>
-            <thead><tr><th>Thuật ngữ</th><th style="width:110px;">Chọn</th><th>Định nghĩa</th></tr></thead>
+          <table class="mu-stable-table">
+            <thead><tr><th style="width:24%;">Thuật ngữ</th><th style="width:125px;">Chọn</th><th>Định nghĩa</th></tr></thead>
             <tbody>
               ${data.items
                 .map((it, idx) => {
@@ -1484,7 +1484,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
             <span class="badge">Unit ${v.unit}</span>
           </div>
-          <div style="font-size:1.08rem;font-weight:600;color:var(--ink-heading);line-height:1.6;">
+          <div class="f120-prompt" style="font-size:1.08rem;font-weight:600;color:var(--ink-heading);line-height:1.6;">
             ${isDef2Term ? renderDefWithAnchor(v.definition, v.keyword, p1.f120Anchor) : esc(v.term)}
           </div>
           ${optionsHtml}

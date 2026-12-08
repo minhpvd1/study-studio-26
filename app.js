@@ -1011,7 +1011,10 @@
   // =========================================================================
   // RENDER & EVENT DELEGATION
   // =========================================================================
+  let lastRenderedTab = null;
   function render() {
+    const sameTab = lastRenderedTab === state.tab;
+    const prevY = sameTab ? window.scrollY : 0;
     const main = document.getElementById("app-main");
     if (state.tab === "dashboard") main.innerHTML = renderDashboard();
     else if (state.tab === "vocab") main.innerHTML = renderVocab();
@@ -1019,6 +1022,10 @@
     else if (state.tab === "part2") main.innerHTML = renderPart2();
     else if (state.tab === "part3") main.innerHTML = renderPart3();
     else if (state.tab === "mock") main.innerHTML = renderMock();
+    lastRenderedTab = state.tab;
+    if (sameTab && Math.abs(window.scrollY - prevY) > 2) {
+      window.scrollTo({ top: prevY, behavior: "instant" });
+    }
   }
 
   document.addEventListener("click", (e) => {
