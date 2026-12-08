@@ -27,6 +27,7 @@
       muMode: "smart", // smart | orig | gen | arena
       muOrigIdx: 0,
       muOrigShuffled: {},
+      muFlaggedData: null,
       muGenData: null,
       muSmartData: null,
       muSmartFilter: "all", // all | wrong | flagged
@@ -289,6 +290,34 @@
         items: shuffledItems,
         definitions: shuffledDefs.map((d, i) => ({ letter: letters[i], text: d.text })),
       };
+    }
+
+    function buildFlaggedOrigSet() {
+      const flaggedList = getMuFunnelStats().flaggedList;
+      if (!flaggedList.length) {
+        p1.muFlaggedData = null;
+        return null;
+      }
+      const picked = shuffle(flaggedList).slice(0, 15);
+      const letters = "ABCDEFGHIJKLMNO".slice(0, picked.length).split("");
+      const defs = shuffle(picked.map((t) => ({ id: t.id, text: t.definition })));
+      const map = {};
+      defs.forEach((d, i) => (map[d.id] = letters[i]));
+      p1.muFlaggedData = {
+        title: `📌 Bảng từ đã ghim (${picked.length}${flaggedList.length > 15 ? "/" + flaggedList.length : ""} từ)`,
+        items: picked.map((t, i) => ({
+          num: i + 1,
+          term: t.term,
+          vocabId: t.id,
+          unit: t.unit,
+          bookPage: t.bookPage,
+          keyword: t.keyword,
+          vi: t.vi,
+          answer: map[t.id],
+        })),
+        definitions: defs.map((d, i) => ({ letter: letters[i], text: d.text })),
+      };
+      return p1.muFlaggedData;
     }
 
     function ensureMuMastery() {
@@ -650,6 +679,9 @@
         return p1.muSmartData;
       }
       if (p1.muMode === "orig") {
+        if (p1.muOrigIdx === "flagged") {
+          return p1.muFlaggedData || buildFlaggedOrigSet();
+        }
         return p1.muOrigShuffled[p1.muOrigIdx] || D.part1.matchupSets[p1.muOrigIdx];
       }
       return p1.muGenData;
@@ -995,7 +1027,18 @@
 
       if (p1.muMode === "smart" && !p1.muSmartData) generateSmartMatchup();
       if (p1.muMode === "gen" && !p1.muGenData) generateMatchupTable();
+      const fs = getMuFunnelStats();
       const data = getActiveMatchupData();
+      if (p1.muMode === "orig" && p1.muOrigIdx === "flagged" && !data) {
+        return `
+          ${subBar}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            ${D.part1.matchupSets.map((s, i) => `<button type="button" class="btn btn-sm ${p1.muOrigIdx === i ? "btn-primary" : ""}" data-p1-muorig="${i}">${esc(s.shortLabel || `Bảng ${i + 1} (${s.items.length})`)}</button>`).join("")}
+            <button type="button" class="btn btn-sm ${p1.muOrigIdx === "flagged" ? "btn-primary" : ""}" data-p1-muorig="flagged">📌 Ghim (${fs.flaggedCount})</button>
+          </div>
+          <div class="alert">Chưa có từ nào được ghim. Bấm nút <strong>📌 Ôn</strong> cạnh bất kỳ thuật ngữ nào để thêm vào bảng ôn riêng này.</div>
+        `;
+      }
       const letters = data.definitions.map((d) => d.letter);
       let okCount = 0;
       if (p1.muChecked) data.items.forEach((it) => { if (p1.muAns[it.num] === it.answer) okCount++; });
@@ -1003,7 +1046,6 @@
 
       let modeHeader = "";
       if (p1.muMode === "smart") {
-        const fs = getMuFunnelStats();
         const pGreen = Math.round((fs.green / fs.total) * 100);
         const pYellow = Math.round((fs.yellow / fs.total) * 100);
         const pRed = Math.round((fs.red / fs.total) * 100);
@@ -1048,7 +1090,10 @@
         `;
       } else if (p1.muMode === "orig") {
         modeHeader = `
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">${D.part1.matchupSets.map((s, i) => `<button type="button" class="btn btn-sm ${p1.muOrigIdx === i ? "btn-primary" : ""}" data-p1-muorig="${i}">${esc(s.shortLabel || `Bảng ${i + 1} (${s.items.length})`)}</button>`).join("")}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+            ${D.part1.matchupSets.map((s, i) => `<button type="button" class="btn btn-sm ${p1.muOrigIdx === i ? "btn-primary" : ""}" data-p1-muorig="${i}">${esc(s.shortLabel || `Bảng ${i + 1} (${s.items.length})`)}</button>`).join("")}
+            <button type="button" class="btn btn-sm ${p1.muOrigIdx === "flagged" ? "btn-primary" : ""}" data-p1-muorig="flagged">📌 Ghim (${fs.flaggedCount})</button>
+          </div>
           <div style="font-weight:600;margin-bottom:10px;color:var(--text-muted);">${esc(data.title || "")}</div>
         `;
       } else {
@@ -1093,9 +1138,9 @@
                         ${cp ? `<div style="margin-top:4px;">⚠️ <strong>Cặp dễ nhầm (${esc(cp.pair)}):</strong> ${esc(cp.leftHint)} ⇄ ${esc(cp.rightHint)}</div>` : ""}
                       </td></tr>`
                     : "";
-                  const rowTools = showFeedback
+                  const rowTools = (showFeedback || it.vocabId)
                     ? `<div class="mu-row-tools">
-                        <button type="button" class="mu-mini-btn ${isAnalyzed ? "active" : ""}" data-p1-mu-analyze="${it.num}">🔍 Phân tích</button>
+                        ${showFeedback ? `<button type="button" class="mu-mini-btn ${isAnalyzed ? "active" : ""}" data-p1-mu-analyze="${it.num}">🔍 Phân tích</button>` : ""}
                         ${it.vocabId ? `<button type="button" class="mu-mini-btn ${isFlagged ? "flagged" : ""}" data-p1-mu-flag="${esc(it.vocabId)}" title="Đánh dấu cần ôn lại">${isFlagged ? "📌 Đã ghim" : "📌 Ôn"}</button>` : ""}
                       </div>`
                     : "";
@@ -1672,7 +1717,9 @@
         return true;
       }
       if (t.matches("[data-p1-muorig]")) {
-        p1.muOrigIdx = Number(t.dataset.p1Muorig);
+        p1.muOrigIdx = t.dataset.p1Muorig === "flagged" ? "flagged" : Number(t.dataset.p1Muorig);
+        if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet();
+        else buildShuffledOrigSet(p1.muOrigIdx);
         resetMuRoundUi();
         reRender();
         return true;
@@ -1776,7 +1823,8 @@
         if (p1.muMode === "smart") {
           generateSmartMatchup();
         } else if (p1.muMode === "orig") {
-          buildShuffledOrigSet(p1.muOrigIdx);
+          if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet();
+          else buildShuffledOrigSet(p1.muOrigIdx);
           resetMuRoundUi();
         } else {
           generateMatchupTable();
