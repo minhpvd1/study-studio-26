@@ -31,6 +31,7 @@
       muMode: "smart", // smart | orig | gen | arena
       muOrigIdx: 0,
       muOrigShuffled: {},
+      muOrigRoundState: {},
       muFlaggedData: null,
       muFlaggedBatches: [],
       muFlaggedBatchIdx: 0,
@@ -281,24 +282,103 @@
       p1.examTimerRunning = false;
     }
 
-    function buildShuffledOrigSet(idx) {
+    function getOrigBatchSize() {
+      const raw = getState().muOrigBatch;
+      if (raw === 0) return 0;
+      const n = Number(raw);
+      if (Number.isInteger(n) && n >= 2 && n <= 120) return n;
+      return 0;
+    }
+
+    function setOrigBatchSize(val) {
+      const s = getState();
+      const n = Number(val);
+      s.muOrigBatch = n === 0 ? 0 : Math.max(2, Math.min(120, n || 5));
+      saveState();
+    }
+
+    function renderOrigBatchSelect(totalItems, selectId = "p1-mu-orig-batch") {
+      const cur = getOrigBatchSize();
+      const opts = FLAGGED_BATCH_OPTIONS.includes(cur)
+        ? FLAGGED_BATCH_OPTIONS
+        : [...FLAGGED_BATCH_OPTIONS.filter((x) => x !== 0), cur, 0].sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b));
+      return `
+        <select class="select" id="${selectId}" aria-label="Số câu mỗi lần trong 12 bảng" style="width:auto;min-width:110px;padding:4px 10px;font-size:0.86rem;font-weight:600;">
+          ${opts
+            .map((opt) => {
+              const label = opt === 0 ? `Tất cả (${totalItems} câu)` : `${opt} câu / lần`;
+              return `<option value="${opt}" ${cur === opt ? "selected" : ""}>${label}</option>`;
+            })
+            .join("")}
+        </select>
+      `;
+    }
+
+    function buildOrigTableSet(idx, action = "keep") {
       const orig = D.part1.matchupSets[idx];
-      const letters = orig.definitions.map((d) => d.letter);
-      const shuffledDefs = shuffle(orig.definitions.map((d) => ({ oldLetter: d.letter, text: d.text })));
-      const oldToNew = {};
-      shuffledDefs.forEach((d, i) => {
-        oldToNew[d.oldLetter] = letters[i];
+      if (!orig) return null;
+      const defByLetter = new Map(orig.definitions.map((d) => [d.letter, d.text]));
+      const batchSetting = getOrigBatchSize();
+      const chunkSize = batchSetting === 0 ? orig.items.length : Math.max(2, batchSetting);
+      let st = p1.muOrigRoundState[idx];
+
+      if (!st || action === "shuffle" || st.chunkSize !== chunkSize) {
+        const indices = orig.items.map((_, i) => i);
+        const order = action === "shuffle" ? shuffle(indices) : indices;
+        const batches = [];
+        for (let i = 0; i < order.length; i += chunkSize) {
+          batches.push(order.slice(i, i + chunkSize));
+        }
+        st = { batches, batchIdx: 0, chunkSize, data: null };
+        p1.muOrigRoundState[idx] = st;
+      } else if (action === "next") {
+        if (st.batchIdx + 1 >= st.batches.length) {
+          const order = shuffle(orig.items.map((_, i) => i));
+          const batches = [];
+          for (let i = 0; i < order.length; i += chunkSize) {
+            batches.push(order.slice(i, i + chunkSize));
+          }
+          st.batches = batches;
+          st.batchIdx = 0;
+          showToast(`Đã ôn hết vòng ${orig.items.length} câu! Đã trộn vòng mới.`);
+        } else {
+          st.batchIdx += 1;
+        }
+      } else if (action === "prev") {
+        st.batchIdx = Math.max(0, st.batchIdx - 1);
+      }
+
+      const activeIndices = st.batches[st.batchIdx] || [];
+      const picked = activeIndices.map((i) => orig.items[i]).filter(Boolean);
+      const letters = makeMatchupLetters(picked.length);
+      const defs = shuffle(
+        picked.map((it, i) => ({
+          id: `${idx}-${i}`,
+          text: defByLetter.get(it.answer) || "",
+        }))
+      );
+      const map = {};
+      defs.forEach((d, i) => {
+        map[d.id] = letters[i];
       });
-      const shuffledItems = shuffle(orig.items).map((it, i) => ({
-        ...it,
-        num: i + 1,
-        answer: oldToNew[it.answer] || it.answer,
-      }));
-      p1.muOrigShuffled[idx] = {
+
+      st.data = {
         ...orig,
-        items: shuffledItems,
-        definitions: shuffledDefs.map((d, i) => ({ letter: letters[i], text: d.text })),
+        roundIdx: st.batchIdx + 1,
+        totalRounds: st.batches.length,
+        totalItems: orig.items.length,
+        items: picked.map((it, i) => ({
+          ...it,
+          num: i + 1,
+          answer: map[`${idx}-${i}`] || it.answer,
+        })),
+        definitions: defs.map((d, i) => ({ letter: letters[i], text: d.text })),
       };
+      return st.data;
+    }
+
+    function buildShuffledOrigSet(idx) {
+      return buildOrigTableSet(idx, "shuffle");
     }
 
     function makeMatchupLetters(count) {
@@ -810,7 +890,7 @@
         if (p1.muOrigIdx === "flagged") {
           return p1.muFlaggedData || buildFlaggedOrigSet();
         }
-        return p1.muOrigShuffled[p1.muOrigIdx] || D.part1.matchupSets[p1.muOrigIdx];
+        return (p1.muOrigRoundState[p1.muOrigIdx] && p1.muOrigRoundState[p1.muOrigIdx].data) || buildOrigTableSet(p1.muOrigIdx, "keep");
       }
       return p1.muGenData;
     }
@@ -1295,7 +1375,26 @@
         } else {
           modeHeader = `
             ${origNavBar}
-            <div class="card-ornate" style="font-weight:600;margin-bottom:10px;color:var(--text-muted);">${esc(data.title || "")}</div>
+            <div class="mu-funnel-card">
+              <div class="mu-funnel-top" style="margin-bottom:0;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong>${esc(data.title || "")}</strong>
+                  ${data.totalRounds > 1 ? `<span class="badge">Lượt ${data.roundIdx}/${data.totalRounds}</span>` : ""}
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <label for="p1-mu-orig-batch" style="display:inline-flex;align-items:center;gap:5px;font-size:0.85rem;font-weight:600;color:var(--ink-secondary);">
+                    ${ic("actions/gear.png", "ic-sm", 14)}Mỗi lần:
+                  </label>
+                  ${renderOrigBatchSelect(data.totalItems || data.items.length, "p1-mu-orig-batch")}
+                  ${
+                    data.totalRounds > 1
+                      ? `<button type="button" class="btn btn-sm" id="p1-mu-orig-prev" title="Quay lại lượt trước" ${data.roundIdx <= 1 ? "disabled" : ""}>←</button>
+                         <button type="button" class="btn btn-sm ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-orig-next-top" title="Chuyển sang lượt tiếp theo">${ic("actions/next.png", "ic-sm", 14)}${data.roundIdx < data.totalRounds ? "Lượt tiếp" : "Vòng mới"}</button>`
+                      : ""
+                  }
+                </div>
+              </div>
+            </div>
           `;
         }
       } else {
@@ -1381,7 +1480,11 @@
                   }
                   <button type="button" class="btn" id="p1-mu-flagged-retry" title="Giữ nguyên các từ của lượt này, đảo vị trí định nghĩa để làm lại">${ic("actions/reset.png", "ic-sm", 15)}Làm lại lượt này</button>
                   <button type="button" class="btn" id="p1-mu-reset" title="Xáo trộn toàn bộ từ đã ghim từ Lượt 1">${ic("actions/shuffle.png", "ic-sm", 15)}Trộn bộ mới</button>`
-                : `<button type="button" class="btn" id="p1-mu-reset">${ic("actions/shuffle.png", "ic-sm", 15)}Làm lại</button>`
+                : p1.muMode === "orig" && data.totalRounds > 1
+                  ? `<button type="button" class="btn ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-orig-next">${ic("actions/next.png", "ic-sm", 15)}${data.roundIdx < data.totalRounds ? `Lượt tiếp (${data.roundIdx + 1}/${data.totalRounds})` : `Vòng mới (1/${data.totalRounds})`}</button>
+                     <button type="button" class="btn" id="p1-mu-orig-retry" title="Giữ nguyên các từ của lượt này, đảo vị trí định nghĩa để làm lại">${ic("actions/reset.png", "ic-sm", 15)}Làm lại lượt này</button>
+                     <button type="button" class="btn" id="p1-mu-reset" title="Trộn toàn bộ câu trong bảng này từ Lượt 1">${ic("actions/shuffle.png", "ic-sm", 15)}Trộn bộ mới</button>`
+                  : `<button type="button" class="btn" id="p1-mu-reset">${ic("actions/shuffle.png", "ic-sm", 15)}Làm lại</button>`
           }
           ${p1.muChecked ? `<span class="badge badge-done">Đúng ${okCount} / ${data.items.length}</span>` : ""}
         </div>
@@ -1936,7 +2039,7 @@
         const raw = t.dataset.p1Muorig;
         p1.muOrigIdx = raw === "flagged" || raw === "list" ? raw : Number(raw);
         if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet("keep");
-        else if (typeof p1.muOrigIdx === "number") buildShuffledOrigSet(p1.muOrigIdx);
+        else if (typeof p1.muOrigIdx === "number") buildOrigTableSet(p1.muOrigIdx, "keep");
         resetMuRoundUi();
         reRender();
         return true;
@@ -2087,12 +2190,36 @@
         reRender();
         return true;
       }
+      if (t.id === "p1-mu-orig-next" || t.id === "p1-mu-orig-next-top") {
+        if (typeof p1.muOrigIdx === "number") {
+          buildOrigTableSet(p1.muOrigIdx, "next");
+          resetMuRoundUi();
+          reRender();
+        }
+        return true;
+      }
+      if (t.id === "p1-mu-orig-prev") {
+        if (typeof p1.muOrigIdx === "number") {
+          buildOrigTableSet(p1.muOrigIdx, "prev");
+          resetMuRoundUi();
+          reRender();
+        }
+        return true;
+      }
+      if (t.id === "p1-mu-orig-retry") {
+        if (typeof p1.muOrigIdx === "number") {
+          buildOrigTableSet(p1.muOrigIdx, "retry");
+          resetMuRoundUi();
+          reRender();
+        }
+        return true;
+      }
       if (t.id === "p1-mu-reset") {
         if (p1.muMode === "smart") {
           generateSmartMatchup();
         } else if (p1.muMode === "orig") {
           if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet("shuffle");
-          else buildShuffledOrigSet(p1.muOrigIdx);
+          else buildOrigTableSet(p1.muOrigIdx, "shuffle");
           resetMuRoundUi();
         } else {
           generateMatchupTable();
@@ -2453,6 +2580,15 @@
         buildFlaggedOrigSet("shuffle");
         resetMuRoundUi();
         showToast(val === 0 ? "📌 Bảng ghim: Hiển thị tất cả từ đã ghim" : `📌 Bảng ghim: ${val} câu / lần`);
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-orig-batch") {
+        const val = Number(t.value);
+        setOrigBatchSize(val);
+        if (typeof p1.muOrigIdx === "number") buildOrigTableSet(p1.muOrigIdx, "keep");
+        resetMuRoundUi();
+        showToast(val === 0 ? "12 Bảng: Hiển thị cả bảng" : `12 Bảng: ${val} câu / lần`);
         reRender();
         return true;
       }
