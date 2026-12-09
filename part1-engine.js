@@ -18,7 +18,10 @@
       difficulty: "standard", // standard | trap
       includeExtended: false, // false = chi lay tu cot loi trong sach (9 Units)
 
-      // 1. Exam 3.0đ unlimited
+      // 1. Exam 3.0đ unlimited & Full 23-Exam Pack
+      examMode: "pack", // pack | random
+      examPackIdx: 0,
+      examPackCache: null,
       examData: null,
       examMuAns: {},
       examBAns: {},
@@ -274,6 +277,233 @@
       }
 
       p1.examData = { matchup, partBType, wordBox, gapItems, abcdItems };
+      p1.examMuAns = {};
+      p1.examBAns = {};
+      p1.examChecked = false;
+      p1.examTimerSec = 15 * 60;
+      clearInterval(p1.examTimerId);
+      p1.examTimerRunning = false;
+    }
+
+    function ensureExamPackState() {
+      const s = getState();
+      if (!s.exam30Pack || typeof s.exam30Pack !== "object") s.exam30Pack = {};
+      return s.exam30Pack;
+    }
+
+    function buildFullExamPack() {
+      if (Array.isArray(p1.examPackCache) && p1.examPackCache.length === 23) return p1.examPackCache;
+      const unitRank = new Map(UNITS_ORDER.map((u, idx) => [u, idx]));
+      const corePool = D.vocab
+        .filter((v) => v.keyword !== "collocation")
+        .slice()
+        .sort((a, b) => (unitRank.get(a.unit) ?? 99) - (unitRank.get(b.unit) ?? 99) || String(a.id).localeCompare(String(b.id)));
+
+      const officialGaps = D.part1.gapSets.flatMap((g) =>
+        g.items.map((it) => ({ ...it, setWordBox: g.wordBox || [] }))
+      );
+      const officialAbcd = D.part1.abcdItems || [];
+      const trapItems = D.part1.trapDuelItems || [];
+
+      const pack = [];
+      for (let i = 0; i < 23; i++) {
+        const muTerms = corePool.slice(i * 5, i * 5 + 5);
+        let tag = "";
+        let partBType = "abcd";
+        let rawBItems = [];
+
+        if (i < 4) {
+          tag = `Gaps gốc (${i * 5 + 1}–${i * 5 + 5}/20)`;
+          partBType = "gaps";
+          rawBItems = officialGaps.slice(i * 5, i * 5 + 5).map((it) => ({
+            kind: "official-gap",
+            prompt: it.prompt,
+            answer: it.answer,
+            setWordBox: it.setWordBox,
+            keyword: "",
+            vi: "",
+          }));
+        } else if (i < 8) {
+          const off = (i - 4) * 5;
+          tag = `ABCD gốc (${off + 1}–${off + 5}/24)`;
+          partBType = "abcd";
+          rawBItems = officialAbcd.slice(off, off + 5).map((it) => ({
+            kind: "official-abcd",
+            question: it.question,
+            options: it.options,
+            answer: it.answer,
+            keyword: "",
+            vi: "",
+          }));
+        } else if (i === 8) {
+          tag = "ABCD gốc (21–24) + Bẫy 01";
+          partBType = "abcd";
+          const last4 = officialAbcd.slice(20, 24).map((it) => ({
+            kind: "official-abcd",
+            question: it.question,
+            options: it.options,
+            answer: it.answer,
+            keyword: "",
+            vi: "",
+          }));
+          rawBItems = [...last4, { kind: "trap", item: trapItems[0] }];
+        } else if (i < 13) {
+          const tOff = 1 + (i - 9) * 5;
+          tag = `Cặp dễ nhầm (${tOff + 1}–${tOff + 5}/21)`;
+          partBType = "abcd";
+          rawBItems = trapItems.slice(tOff, tOff + 5).map((it) => ({ kind: "trap", item: it }));
+        } else {
+          const subIdx = i - 13;
+          const bOffset = ((i + 11) % 23) * 5;
+          const bTerms = corePool.slice(bOffset, bOffset + 5);
+          if (subIdx % 2 === 0) {
+            tag = `Tổng hợp Cloze · U${bTerms[0]?.unit || ""}`;
+            partBType = "gaps";
+            rawBItems = bTerms.map((t) => ({ kind: "core-gap", vocab: t }));
+          } else {
+            tag = `Tổng hợp ABCD · U${bTerms[0]?.unit || ""}`;
+            partBType = "abcd";
+            rawBItems = bTerms.map((t) => ({ kind: "core-abcd", vocab: t }));
+          }
+        }
+
+        pack.push({
+          idx: i,
+          label: `Đề ${String(i + 1).padStart(2, "0")}`,
+          tag,
+          muTerms,
+          partBType,
+          rawBItems,
+        });
+      }
+      p1.examPackCache = pack;
+      return pack;
+    }
+
+    function loadPackExam(idx) {
+      const pack = buildFullExamPack();
+      const bp = pack[Math.max(0, Math.min(pack.length - 1, Number(idx) || 0))];
+      p1.examPackIdx = bp.idx;
+
+      const letters = ["A", "B", "C", "D", "E"];
+      const shuffledDefs = shuffle(bp.muTerms.map((t) => ({ id: t.id, text: t.definition })));
+      const defMap = {};
+      shuffledDefs.forEach((d, i) => {
+        defMap[d.id] = letters[i];
+      });
+      const matchup = {
+        items: bp.muTerms.map((t, i) => ({
+          num: i + 1,
+          term: t.term,
+          vocabId: t.id,
+          unit: t.unit,
+          bookPage: t.bookPage,
+          keyword: t.keyword,
+          vi: t.vi,
+          answer: defMap[t.id],
+        })),
+        definitions: shuffledDefs.map((d, i) => ({ letter: letters[i], text: d.text })),
+      };
+
+      const allCore = D.vocab.filter((v) => v.keyword !== "collocation");
+      let wordBox = [];
+      let gapItems = [];
+      let abcdItems = [];
+
+      if (bp.partBType === "gaps") {
+        if (bp.rawBItems[0] && bp.rawBItems[0].kind === "official-gap") {
+          const ansList = bp.rawBItems.map((it) => it.answer);
+          const extra = p1.difficulty === "trap"
+            ? shuffle((bp.rawBItems[0].setWordBox || []).filter((w) => !ansList.includes(w))).slice(0, 2)
+            : [];
+          wordBox = shuffle([...ansList, ...extra]);
+          gapItems = bp.rawBItems.map((it, i) => ({
+            num: i + 6,
+            vocabId: null,
+            prompt: it.prompt,
+            answer: it.answer,
+            keyword: "",
+            vi: "",
+          }));
+        } else {
+          const bTerms = bp.rawBItems.map((it) => it.vocab);
+          const extra = p1.difficulty === "trap" ? pickDistractors(bTerms[0], allCore, 2).map((x) => x.term) : [];
+          wordBox = shuffle([...bTerms.map((t) => t.term), ...extra]);
+          gapItems = bTerms.map((t, i) => ({
+            num: i + 6,
+            vocabId: t.id,
+            prompt: t.clozePrompt,
+            answer: t.term,
+            keyword: t.keyword,
+            vi: t.vi,
+          }));
+        }
+      } else {
+        const optLetters = ["A", "B", "C", "D"];
+        abcdItems = bp.rawBItems.map((raw, i) => {
+          if (raw.kind === "official-abcd") {
+            const entries = shuffle(Object.entries(raw.options));
+            const options = {};
+            let ans = "A";
+            entries.forEach(([origKey, text], kIdx) => {
+              options[optLetters[kIdx]] = text;
+              if (origKey === raw.answer) ans = optLetters[kIdx];
+            });
+            return {
+              num: i + 6,
+              vocabId: null,
+              question: raw.question,
+              options,
+              answer: ans,
+              keyword: "",
+              vi: "",
+            };
+          }
+          if (raw.kind === "trap") {
+            const tr = raw.item;
+            const usedLower = new Set(tr.options.map((x) => x.toLowerCase()));
+            const extraNeed = Math.max(0, 4 - tr.options.length);
+            const extraTerms = shuffle(allCore.filter((v) => !usedLower.has(v.term.toLowerCase())))
+              .slice(0, extraNeed)
+              .map((v) => v.term);
+            const mixed = shuffle([...tr.options, ...extraTerms]).slice(0, 4);
+            const options = {};
+            let ans = "A";
+            mixed.forEach((txt, kIdx) => {
+              options[optLetters[kIdx]] = txt;
+              if (txt === tr.answer) ans = optLetters[kIdx];
+            });
+            return {
+              num: i + 6,
+              vocabId: null,
+              question: tr.prompt,
+              options,
+              answer: ans,
+              keyword: tr.hint || "",
+              vi: tr.pair || "",
+            };
+          }
+          const t = raw.vocab;
+          const opts = shuffle([t, ...pickDistractors(t, allCore, 3)]);
+          const options = {};
+          let ans = "A";
+          opts.forEach((o, kIdx) => {
+            options[optLetters[kIdx]] = o.term;
+            if (o.id === t.id) ans = optLetters[kIdx];
+          });
+          return {
+            num: i + 6,
+            vocabId: t.id,
+            question: t.definition,
+            options,
+            answer: ans,
+            keyword: t.keyword,
+            vi: t.vi,
+          };
+        });
+      }
+
+      p1.examData = { packIdx: bp.idx, packTag: bp.tag, matchup, partBType: bp.partBType, wordBox, gapItems, abcdItems };
       p1.examMuAns = {};
       p1.examBAns = {};
       p1.examChecked = false;
@@ -1046,7 +1276,11 @@
     }
 
     function renderExamMode() {
-      if (!p1.examData) generateExam30();
+      if (p1.examMode === "pack") {
+        if (!p1.examData || p1.examData.packIdx !== p1.examPackIdx) loadPackExam(p1.examPackIdx);
+      } else if (!p1.examData || typeof p1.examData.packIdx === "number") {
+        generateExam30();
+      }
       const ex = p1.examData;
       const letters = ex.matchup.definitions.map((d) => d.letter);
       let scoreA = 0;
@@ -1071,13 +1305,84 @@
       const clockStr = `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
       const hist = ensureStats().part1Stats.history.slice(-5).reverse();
 
+      const packSwitchBar = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">
+          <button type="button" class="btn btn-sm ${p1.examMode === "pack" ? "btn-primary" : ""}" data-p1-exmode="pack">${ic("ui/list.png")}Bộ Full 23 Đề (100%)</button>
+          <button type="button" class="btn btn-sm ${p1.examMode === "random" ? "btn-primary" : ""}" data-p1-exmode="random">${ic("actions/shuffle.png")}Đề ngẫu nhiên (∞)</button>
+        </div>
+      `;
+
+      let packPanel = "";
+      if (p1.examMode === "pack") {
+        const pack = buildFullExamPack();
+        const pkState = ensureExamPackState();
+        let perfectCount = 0;
+        let attemptedNotPerfect = 0;
+        pack.forEach((_, idx) => {
+          const st = pkState[idx];
+          if (st && st.perfect) perfectCount++;
+          else if (st && st.attempts > 0) attemptedNotPerfect++;
+        });
+        const pGreen = Math.round((perfectCount / pack.length) * 100);
+        const pRed = Math.round((attemptedNotPerfect / pack.length) * 100);
+
+        const examBtns = pack
+          .map((bp) => {
+            const st = pkState[bp.idx];
+            const isActive = p1.examPackIdx === bp.idx;
+            const isPerf = !!(st && st.perfect);
+            const hasErr = !!(st && !st.perfect && st.attempts > 0);
+            const cls = isActive ? "btn-primary" : isPerf ? "btn-done" : "";
+            const numTxt = String(bp.idx + 1).padStart(2, "0");
+            const mark = isPerf ? ic("actions/check.png", "ic-sm", 13) : hasErr ? `·${Number(st.best || 0).toFixed(1)}` : "";
+            return `<button type="button" class="btn btn-sm ${cls}" data-p1-expack="${bp.idx}" title="${esc(bp.label + " · " + bp.tag)}">${numTxt}${mark}</button>`;
+          })
+          .join("");
+
+        packPanel = `
+          <div class="mu-funnel-card card-ornate">
+            ${perfectCount === pack.length ? `<img class="card-corner-tr" width="32" height="32" src="assets/frames/corner.png" alt="" />` : ""}
+            <div class="mu-funnel-top">
+              <div>
+                <strong>Bộ Full 23 Đề 3.0đ</strong>
+                <span class="badge badge-done" style="margin-left:6px;">${perfectCount}/${pack.length} sạch 3.0đ</span>
+                ${perfectCount === pack.length ? `<span class="badge badge-done" style="margin-left:4px;">${ic("ui/crown.png")}Sạch 100%!</span>` : ""}
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="btn btn-sm btn-primary" id="p1-expack-next-unclean">${ic("actions/next.png")}Đề chưa sạch tiếp</button>
+                <button type="button" class="btn btn-sm" id="p1-expack-retry">${ic("actions/reset.png")}Làm lại đề này</button>
+                <button type="button" class="btn btn-sm" id="p1-expack-reset" title="Đặt lại tiến độ sạch 23 đề 3.0đ">${ic("actions/reset.png")}</button>
+              </div>
+            </div>
+            <div class="mu-funnel-bar" aria-label="Tiến độ sạch 23 đề 3.0đ">
+              <div class="mu-funnel-seg-green" style="width:${pGreen}%"></div>
+              <div class="mu-funnel-seg-red" style="width:${pRed}%"></div>
+            </div>
+            <div class="mu-funnel-badges" style="margin-bottom:10px;">
+              <span class="badge">Match-up: 115/115</span>
+              <span class="badge">Gaps gốc: 20/20</span>
+              <span class="badge">ABCD gốc: 24/24</span>
+              <span class="badge">Bẫy: 21/21</span>
+              <span class="badge badge-done">Tổng: 230 câu</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;">${examBtns}</div>
+          </div>
+        `;
+      }
+
+      const barTitle = p1.examMode === "pack"
+        ? `Đề ${String(p1.examPackIdx + 1).padStart(2, "0")}/23 · ${esc(ex.packTag || "")} (10 câu · 3.00đ)`
+        : `Đề Thi Part I Chuẩn ĐHTN (10 câu · 3.00 điểm)`;
+
       return `
+        ${packSwitchBar}
+        ${packPanel}
         <div class="exam-timer-bar">
-          <div><strong>Đề Thi Part I Chuẩn ĐHTN (10 câu · 3.00 điểm)</strong> · <span class="badge">${p1.difficulty === "trap" ? "Nâng cao" : "Chuẩn sách"}</span></div>
+          <div><strong>${barTitle}</strong> · <span class="badge">${p1.difficulty === "trap" ? "Nâng cao" : "Chuẩn sách"}</span></div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="timer-clock" id="p1-exam-clock">${clockStr}</span>
             <button type="button" class="btn btn-sm" id="p1-ex-timer-toggle">${p1.examTimerRunning ? "Tạm dừng" : "Bấm giờ 15p"}</button>
-            <button type="button" class="btn btn-sm btn-primary" id="p1-ex-new">${ic("actions/shuffle.png", "ic-sm", 15)}Đề mới</button>
+            <button type="button" class="btn btn-sm btn-primary" id="p1-ex-new">${ic("actions/shuffle.png", "ic-sm", 15)}${p1.examMode === "pack" ? "Trộn lại đề này" : "Đề mới"}</button>
           </div>
         </div>
 
@@ -1131,7 +1436,7 @@
                         <input type="text" class="input" style="max-width:260px;" data-p1-ex-gap="${it.num}" value="${esc(val)}" ${p1.examChecked ? "disabled" : ""} />
                         ${ok ? `<span class="badge badge-done">${ic("actions/check.png")}Chính xác</span>` : ""}
                         ${bad ? `<span class="badge badge-error">Đáp án: ${esc(it.answer)}</span>` : ""}
-                        ${p1.examChecked ? `<span class="kw-pill">${esc(it.keyword)} (${esc(it.vi)})</span>` : ""}
+                        ${p1.examChecked && (it.keyword || it.vi) ? `<span class="kw-pill">${esc(it.keyword || "")}${it.vi ? ` (${esc(it.vi)})` : ""}</span>` : ""}
                       </div>
                     </div>
                   `;
@@ -1156,7 +1461,7 @@
                           })
                           .join("")}
                       </div>
-                      ${p1.examChecked ? `<div style="margin-top:6px;"><span class="kw-pill">${esc(it.keyword)} (${esc(it.vi)})</span></div>` : ""}
+                      ${p1.examChecked && (it.keyword || it.vi) ? `<div style="margin-top:6px;"><span class="kw-pill">${esc(it.keyword || "")}${it.vi ? ` (${esc(it.vi)})` : ""}</span></div>` : ""}
                     </div>
                   `;
                 })
@@ -1165,8 +1470,23 @@
 
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
           <button type="button" class="btn btn-primary" id="p1-ex-check" ${p1.examChecked ? "disabled" : ""}>Chấm điểm Part I (3.00đ)</button>
-          ${p1.examChecked ? `<span class="badge badge-done" style="font-size:0.95rem;">Điểm: ${total.toFixed(2)} / 3.00đ</span>` : ""}
-          ${p1.examChecked ? `<button type="button" class="btn" id="p1-ex-new2">Làm đề tiếp theo →</button>` : ""}
+          ${
+            p1.examChecked
+              ? total >= 3.0
+                ? `<span class="badge badge-done" style="font-size:0.95rem;">${ic("actions/check.png")}3.00 / 3.00đ · Sạch 0 lỗi!</span>`
+                : `<span class="badge badge-error" style="font-size:0.95rem;">${ic("actions/cross.png")}${total.toFixed(2)} / 3.00đ · Còn lỗi</span>`
+              : ""
+          }
+          ${
+            p1.examChecked && p1.examMode === "pack"
+              ? total >= 3.0
+                ? `<button type="button" class="btn btn-primary" id="p1-expack-next-unclean">${ic("actions/next.png")}Đề chưa sạch tiếp →</button>`
+                : `<button type="button" class="btn btn-primary" id="p1-expack-retry">${ic("actions/reset.png")}Làm lại đề này cho sạch 3.0đ</button>
+                   <button type="button" class="btn" id="p1-ex-new2">Đề tiếp →</button>`
+              : p1.examChecked
+                ? `<button type="button" class="btn" id="p1-ex-new2">Làm đề tiếp theo →</button>`
+                : ""
+          }
         </div>
 
         ${
@@ -1956,8 +2276,59 @@
         return true;
       }
       // Exam 3.0đ
-      if (t.id === "p1-ex-new" || t.id === "p1-ex-new2") {
-        generateExam30();
+      if (t.matches("[data-p1-exmode]")) {
+        p1.examMode = t.dataset.p1Exmode;
+        if (p1.examMode === "pack") loadPackExam(p1.examPackIdx);
+        else generateExam30();
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-expack]")) {
+        loadPackExam(Number(t.dataset.p1Expack));
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-expack-retry") {
+        loadPackExam(p1.examPackIdx);
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-expack-next-unclean") {
+        const pk = ensureExamPackState();
+        let nextIdx = -1;
+        for (let off = 1; off <= 23; off++) {
+          const cand = (p1.examPackIdx + off) % 23;
+          if (!(pk[cand] && pk[cand].perfect)) {
+            nextIdx = cand;
+            break;
+          }
+        }
+        if (nextIdx === -1) {
+          showToast("Chúc mừng! Anh đã sạch 100% cả 23/23 đề 3.0đ!");
+          nextIdx = (p1.examPackIdx + 1) % 23;
+        }
+        loadPackExam(nextIdx);
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-expack-reset") {
+        if (confirm("Đặt lại tiến độ sạch 23 đề 3.0đ?")) {
+          getState().exam30Pack = {};
+          saveState();
+          loadPackExam(0);
+          reRender();
+        }
+        return true;
+      }
+      if (t.id === "p1-ex-new") {
+        if (p1.examMode === "pack") loadPackExam(p1.examPackIdx);
+        else generateExam30();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-ex-new2") {
+        if (p1.examMode === "pack") loadPackExam((p1.examPackIdx + 1) % 23);
+        else generateExam30();
         reRender();
         return true;
       }
@@ -2007,8 +2378,8 @@
         p1.examData.matchup.items.forEach((it) => {
           const ok = p1.examMuAns[it.num] === it.answer;
           if (ok) sc += 0.3;
-          else addWrongItem({ id: `v-${it.vocabId}`, kind: "Part I Đề 3.0đ", prompt: it.term, answer: it.vi, hint: it.keyword });
-          recordTermResult(it.vocabId, ok);
+          else addWrongItem({ id: `v-${it.vocabId}`, kind: "Part I Đề 3.0đ", prompt: it.term, answer: it.vi || it.answer, hint: it.keyword || "" });
+          if (it.vocabId) recordTermResult(it.vocabId, ok);
         });
         const bList = p1.examData.partBType === "gaps" ? p1.examData.gapItems : p1.examData.abcdItems;
         bList.forEach((it) => {
@@ -2017,12 +2388,22 @@
               ? (p1.examBAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase()
               : p1.examBAns[it.num] === it.answer;
           if (ok) sc += 0.3;
-          else addWrongItem({ id: `v-${it.vocabId}`, kind: "Part I Đề 3.0đ", prompt: it.question || it.prompt, answer: it.answer, hint: it.keyword });
-          recordTermResult(it.vocabId, ok);
+          else addWrongItem({ id: `v-${it.vocabId || (it.question || it.prompt).slice(0, 32)}`, kind: "Part I Đề 3.0đ", prompt: it.question || it.prompt, answer: it.answer, hint: it.keyword || "" });
+          if (it.vocabId) recordTermResult(it.vocabId, ok);
         });
+        const roundedScore = Math.round(sc * 100) / 100;
+        if (p1.examMode === "pack" && typeof p1.examData.packIdx === "number") {
+          const pk = ensureExamPackState();
+          const prev = pk[p1.examData.packIdx] || { best: 0, perfect: false, attempts: 0 };
+          pk[p1.examData.packIdx] = {
+            best: Math.max(prev.best || 0, roundedScore),
+            perfect: !!(prev.perfect || roundedScore >= 3.0),
+            attempts: (prev.attempts || 0) + 1,
+          };
+        }
         const st = ensureStats().part1Stats;
         st.attempts++;
-        st.history.push({ score: Math.round(sc * 100) / 100, date: new Date().toISOString().slice(0, 10) });
+        st.history.push({ score: roundedScore, date: new Date().toISOString().slice(0, 10) });
         saveState();
         reRender();
         return true;
