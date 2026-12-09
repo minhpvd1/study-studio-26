@@ -1040,7 +1040,7 @@
   document.addEventListener("click", (e) => {
     const t = e.target.closest("button, .flashcard");
     if (!t) return;
-    if (t.matches(".option-btn") && (window.getSelection()?.toString().trim().length || 0) >= 2) return;
+    if (t.matches(".option-btn, .word-chip") && (window.getSelection()?.toString().trim().length || 0) >= 2) return;
 
     if (t.matches("[data-tab]")) {
       switchTab(t.dataset.tab);

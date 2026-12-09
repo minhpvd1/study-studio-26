@@ -855,6 +855,8 @@ tr:nth-child(even) td { background: var(--bg-table-stripe); }
   font-size: 0.84rem;
   font-weight: 600;
   cursor: pointer;
+  user-select: text;
+  -webkit-user-select: text;
 }
 .word-chip:hover {
   border-color: var(--accent);

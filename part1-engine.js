@@ -18,10 +18,20 @@
       difficulty: "standard", // standard | trap
       includeExtended: false, // false = chi lay tu cot loi trong sach (9 Units)
 
-      // 1. Exam 3.0đ unlimited & Full 23-Exam Pack
-      examMode: "pack", // pack | random
+      // 1. Exam 3.0đ unlimited & Full 23-Exam Pack & Custom Designer
+      examMode: "pack", // pack | custom | random
       examPackIdx: 0,
       examPackCache: null,
+      examCustomCfg: {
+        muCount: 5,
+        partBType: "both", // gaps | abcd | both | none
+        bCount: 6,
+        bSource: "all", // all | official | trap | core | flagged
+        units: [],
+        difficulty: "standard",
+        minutes: 15,
+      },
+      examCustomLoaded: false,
       examData: null,
       examMuAns: {},
       examBAns: {},
@@ -508,6 +518,196 @@
       p1.examBAns = {};
       p1.examChecked = false;
       p1.examTimerSec = 15 * 60;
+      clearInterval(p1.examTimerId);
+      p1.examTimerRunning = false;
+    }
+
+    function getCustomExamCfg() {
+      if (!p1.examCustomLoaded) {
+        const saved = getState().examCustomCfg;
+        if (saved && typeof saved === "object") {
+          p1.examCustomCfg = { ...p1.examCustomCfg, ...saved };
+        }
+        p1.examCustomLoaded = true;
+      }
+      return p1.examCustomCfg;
+    }
+
+    function saveCustomExamCfg() {
+      getState().examCustomCfg = { ...p1.examCustomCfg };
+      saveState();
+    }
+
+    function generateCustomExam() {
+      const cfg = getCustomExamCfg();
+      const allCore = D.vocab.filter((v) => v.keyword !== "collocation");
+      const unitPool = Array.isArray(cfg.units) && cfg.units.length
+        ? allCore.filter((v) => cfg.units.includes(v.unit))
+        : allCore;
+      const activePool = unitPool.length ? unitPool : allCore;
+      const flaggedPool = getMuFunnelStats().flaggedList;
+      const wrongIds = new Set((getState().wrongBank || []).map((w) => w.id));
+      const flaggedOrWrong = activePool.filter(
+        (v) => flaggedPool.some((f) => f.id === v.id) || wrongIds.has(`v-${v.id}`) || wrongIds.has(`f120-${v.id}`)
+      );
+
+      const pickN = (arr, n) => {
+        if (!arr.length || n <= 0) return [];
+        const out = [];
+        while (out.length < n) out.push(...shuffle(arr));
+        return out.slice(0, n);
+      };
+
+      const muPool = cfg.bSource === "flagged" && flaggedOrWrong.length >= 2 ? flaggedOrWrong : activePool;
+      const muCount = Math.max(0, Math.min(15, Number(cfg.muCount) || 0));
+      const muTerms = pickN(muPool, muCount);
+      const letters = makeMatchupLetters(muTerms.length);
+      const shuffledDefs = shuffle(muTerms.map((t, i) => ({ key: `${t.id}-${i}`, text: t.definition })));
+      const defMap = {};
+      shuffledDefs.forEach((d, idx) => {
+        defMap[d.key] = letters[idx];
+      });
+      const matchup = {
+        items: muTerms.map((t, idx) => ({
+          num: idx + 1,
+          term: t.term,
+          vocabId: t.id,
+          unit: t.unit,
+          bookPage: t.bookPage,
+          keyword: t.keyword,
+          vi: t.vi,
+          answer: defMap[`${t.id}-${idx}`],
+        })),
+        definitions: shuffledDefs.map((d, idx) => ({ letter: letters[idx], text: d.text })),
+      };
+
+      const bType = cfg.partBType || "both";
+      const totalB = bType === "none" ? 0 : Math.max(0, Math.min(24, Number(cfg.bCount) || 0));
+      let gapTarget = 0;
+      let abcdTarget = 0;
+      if (bType === "gaps") gapTarget = totalB;
+      else if (bType === "abcd") abcdTarget = totalB;
+      else if (bType === "both") {
+        gapTarget = Math.ceil(totalB / 2);
+        abcdTarget = totalB - gapTarget;
+      }
+
+      const officialGaps = D.part1.gapSets.flatMap((g) => g.items.map((it) => ({ ...it, setWordBox: g.wordBox || [] })));
+      const officialAbcd = D.part1.abcdItems || [];
+      const trapItems = D.part1.trapDuelItems || [];
+
+      let gapItems = [];
+      let wordBox = [];
+      let nextNum = muTerms.length + 1;
+
+      if (gapTarget > 0) {
+        let rawGaps = [];
+        if (cfg.bSource === "official") {
+          rawGaps = pickN(officialGaps, gapTarget).map((it) => ({
+            vocabId: null,
+            prompt: it.prompt,
+            answer: it.answer,
+            keyword: "",
+            vi: "",
+          }));
+        } else if (cfg.bSource === "core" || cfg.bSource === "flagged") {
+          const src = cfg.bSource === "flagged" && flaggedOrWrong.length ? flaggedOrWrong : activePool;
+          rawGaps = pickN(src, gapTarget).map((t) => ({
+            vocabId: t.id,
+            prompt: t.clozePrompt,
+            answer: t.term,
+            keyword: t.keyword,
+            vi: t.vi,
+          }));
+        } else {
+          const combinedGaps = [
+            ...officialGaps.map((it) => ({ vocabId: null, prompt: it.prompt, answer: it.answer, keyword: "", vi: "" })),
+            ...activePool.map((t) => ({ vocabId: t.id, prompt: t.clozePrompt, answer: t.term, keyword: t.keyword, vi: t.vi })),
+          ];
+          rawGaps = pickN(combinedGaps, gapTarget);
+        }
+        gapItems = rawGaps.map((it, idx) => ({ ...it, num: nextNum + idx }));
+        nextNum += gapItems.length;
+        const extra = cfg.difficulty === "trap" ? pickDistractors(activePool[0], allCore, 2).map((x) => x.term) : [];
+        wordBox = shuffle([...gapItems.map((g) => g.answer), ...extra]);
+      }
+
+      let abcdItems = [];
+      if (abcdTarget > 0) {
+        const optLetters = ["A", "B", "C", "D"];
+        const makeTrapAbcd = (tr) => {
+          const usedLower = new Set(tr.options.map((x) => x.toLowerCase()));
+          const extraNeed = Math.max(0, 4 - tr.options.length);
+          const extraTerms = shuffle(allCore.filter((v) => !usedLower.has(v.term.toLowerCase())))
+            .slice(0, extraNeed)
+            .map((v) => v.term);
+          const mixed = shuffle([...tr.options, ...extraTerms]).slice(0, 4);
+          const options = {};
+          let ans = "A";
+          mixed.forEach((txt, kIdx) => {
+            options[optLetters[kIdx]] = txt;
+            if (txt === tr.answer) ans = optLetters[kIdx];
+          });
+          return { vocabId: null, question: tr.prompt, options, answer: ans, keyword: tr.hint || "", vi: tr.pair || "" };
+        };
+        const makeOfficialAbcd = (raw) => {
+          const entries = shuffle(Object.entries(raw.options));
+          const options = {};
+          let ans = "A";
+          entries.forEach(([origKey, text], kIdx) => {
+            options[optLetters[kIdx]] = text;
+            if (origKey === raw.answer) ans = optLetters[kIdx];
+          });
+          return { vocabId: null, question: raw.question, options, answer: ans, keyword: "", vi: "" };
+        };
+        const makeCoreAbcd = (t) => {
+          const prevDiff = p1.difficulty;
+          p1.difficulty = cfg.difficulty || "standard";
+          const opts = shuffle([t, ...pickDistractors(t, allCore, 3)]);
+          p1.difficulty = prevDiff;
+          const options = {};
+          let ans = "A";
+          opts.forEach((o, kIdx) => {
+            options[optLetters[kIdx]] = o.term;
+            if (o.id === t.id) ans = optLetters[kIdx];
+          });
+          return { vocabId: t.id, question: t.definition, options, answer: ans, keyword: t.keyword, vi: t.vi };
+        };
+
+        let rawAbcd = [];
+        if (cfg.bSource === "official") {
+          rawAbcd = pickN(officialAbcd, abcdTarget).map(makeOfficialAbcd);
+        } else if (cfg.bSource === "trap") {
+          rawAbcd = pickN(trapItems, abcdTarget).map(makeTrapAbcd);
+        } else if (cfg.bSource === "core" || cfg.bSource === "flagged") {
+          const src = cfg.bSource === "flagged" && flaggedOrWrong.length ? flaggedOrWrong : activePool;
+          rawAbcd = pickN(src, abcdTarget).map(makeCoreAbcd);
+        } else {
+          const combined = [
+            ...officialAbcd.map((r) => () => makeOfficialAbcd(r)),
+            ...trapItems.map((r) => () => makeTrapAbcd(r)),
+            ...activePool.map((t) => () => makeCoreAbcd(t)),
+          ];
+          rawAbcd = pickN(combined, abcdTarget).map((fn) => fn());
+        }
+        abcdItems = rawAbcd.map((it, idx) => ({ ...it, num: nextNum + idx }));
+      }
+
+      const unitLabel = Array.isArray(cfg.units) && cfg.units.length ? `U${cfg.units.join(",")}` : "10 Units";
+      const totalQ = matchup.items.length + gapItems.length + abcdItems.length;
+      p1.examData = {
+        isCustom: true,
+        customTag: `${unitLabel} · ${totalQ} câu`,
+        matchup,
+        partBType: bType,
+        wordBox,
+        gapItems,
+        abcdItems,
+      };
+      p1.examMuAns = {};
+      p1.examBAns = {};
+      p1.examChecked = false;
+      p1.examTimerSec = (Number(cfg.minutes) || 0) * 60;
       clearInterval(p1.examTimerId);
       p1.examTimerRunning = false;
     }
@@ -1278,28 +1478,27 @@
     function renderExamMode() {
       if (p1.examMode === "pack") {
         if (!p1.examData || p1.examData.packIdx !== p1.examPackIdx) loadPackExam(p1.examPackIdx);
-      } else if (!p1.examData || typeof p1.examData.packIdx === "number") {
+      } else if (p1.examMode === "custom") {
+        if (!p1.examData || !p1.examData.isCustom) generateCustomExam();
+      } else if (!p1.examData || typeof p1.examData.packIdx === "number" || p1.examData.isCustom) {
         generateExam30();
       }
       const ex = p1.examData;
       const letters = ex.matchup.definitions.map((d) => d.letter);
-      let scoreA = 0;
-      let scoreB = 0;
+      const totalQ = ex.matchup.items.length + ex.gapItems.length + ex.abcdItems.length;
+      let correctQ = 0;
       if (p1.examChecked) {
         ex.matchup.items.forEach((it) => {
-          if (p1.examMuAns[it.num] === it.answer) scoreA += 0.3;
+          if (p1.examMuAns[it.num] === it.answer) correctQ++;
         });
-        if (ex.partBType === "gaps") {
-          ex.gapItems.forEach((it) => {
-            if ((p1.examBAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase()) scoreB += 0.3;
-          });
-        } else {
-          ex.abcdItems.forEach((it) => {
-            if (p1.examBAns[it.num] === it.answer) scoreB += 0.3;
-          });
-        }
+        ex.gapItems.forEach((it) => {
+          if ((p1.examBAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase()) correctQ++;
+        });
+        ex.abcdItems.forEach((it) => {
+          if (p1.examBAns[it.num] === it.answer) correctQ++;
+        });
       }
-      const total = Math.round((scoreA + scoreB) * 100) / 100;
+      const total = totalQ > 0 ? Math.round((correctQ / totalQ) * 300) / 100 : 0;
       const m = Math.floor(p1.examTimerSec / 60);
       const sec = p1.examTimerSec % 60;
       const clockStr = `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
@@ -1308,6 +1507,7 @@
       const packSwitchBar = `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">
           <button type="button" class="btn btn-sm ${p1.examMode === "pack" ? "btn-primary" : ""}" data-p1-exmode="pack">${ic("ui/list.png")}Bộ Full 23 Đề (100%)</button>
+          <button type="button" class="btn btn-sm ${p1.examMode === "custom" ? "btn-primary" : ""}" data-p1-exmode="custom">${ic("actions/gear.png")}Tự thiết kế đề</button>
           <button type="button" class="btn btn-sm ${p1.examMode === "random" ? "btn-primary" : ""}" data-p1-exmode="random">${ic("actions/shuffle.png")}Đề ngẫu nhiên (∞)</button>
         </div>
       `;
@@ -1368,59 +1568,126 @@
             <div style="display:flex;flex-wrap:wrap;gap:5px;">${examBtns}</div>
           </div>
         `;
+      } else if (p1.examMode === "custom") {
+        const cfg = getCustomExamCfg();
+        const selUnits = Array.isArray(cfg.units) ? cfg.units : [];
+        packPanel = `
+          <div class="mu-funnel-card">
+            <div class="mu-funnel-top" style="margin-bottom:8px;">
+              <strong>${ic("actions/gear.png")}Tự thiết kế đề theo ý anh</strong>
+              <button type="button" class="btn btn-sm btn-primary" id="p1-excustom-build">${ic("actions/next.png")}Tạo đề theo thiết kế</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+              <label style="font-size:0.82rem;font-weight:600;">Match-up:
+                <select class="select" id="p1-excfg-mu" style="width:auto;margin-left:4px;">
+                  ${[0, 5, 10, 15].map((n) => `<option value="${n}" ${Number(cfg.muCount) === n ? "selected" : ""}>${n === 0 ? "Không" : `${n} câu`}</option>`).join("")}
+                </select>
+              </label>
+              <label style="font-size:0.82rem;font-weight:600;">Phần B:
+                <select class="select" id="p1-excfg-btype" style="width:auto;margin-left:4px;">
+                  <option value="both" ${cfg.partBType === "both" ? "selected" : ""}>Gaps + ABCD</option>
+                  <option value="gaps" ${cfg.partBType === "gaps" ? "selected" : ""}>Chỉ Gaps</option>
+                  <option value="abcd" ${cfg.partBType === "abcd" ? "selected" : ""}>Chỉ ABCD</option>
+                  <option value="none" ${cfg.partBType === "none" ? "selected" : ""}>Không có</option>
+                </select>
+              </label>
+              ${
+                cfg.partBType !== "none"
+                  ? `<label style="font-size:0.82rem;font-weight:600;">Số câu B:
+                      <select class="select" id="p1-excfg-bcount" style="width:auto;margin-left:4px;">
+                        ${[5, 6, 10, 15, 20].map((n) => `<option value="${n}" ${Number(cfg.bCount) === n ? "selected" : ""}>${n} câu</option>`).join("")}
+                      </select>
+                    </label>
+                    <label style="font-size:0.82rem;font-weight:600;">Nguồn B:
+                      <select class="select" id="p1-excfg-bsource" style="width:auto;margin-left:4px;">
+                        <option value="all" ${cfg.bSource === "all" ? "selected" : ""}>Tất cả (Gốc + Bẫy + 115 từ)</option>
+                        <option value="official" ${cfg.bSource === "official" ? "selected" : ""}>Chỉ gốc sách (20 Gaps / 24 ABCD)</option>
+                        <option value="trap" ${cfg.bSource === "trap" ? "selected" : ""}>Chỉ Bẫy (21 cặp dễ nhầm)</option>
+                        <option value="core" ${cfg.bSource === "core" ? "selected" : ""}>Sinh từ 115 thuật ngữ</option>
+                        <option value="flagged" ${cfg.bSource === "flagged" ? "selected" : ""}>Từ đã ghim / hay sai</option>
+                      </select>
+                    </label>`
+                  : ""
+              }
+              <label style="font-size:0.82rem;font-weight:600;">Độ khó:
+                <select class="select" id="p1-excfg-diff" style="width:auto;margin-left:4px;">
+                  <option value="standard" ${cfg.difficulty === "standard" ? "selected" : ""}>Chuẩn sách</option>
+                  <option value="trap" ${cfg.difficulty === "trap" ? "selected" : ""}>Nâng cao</option>
+                </select>
+              </label>
+              <label style="font-size:0.82rem;font-weight:600;">Giờ:
+                <select class="select" id="p1-excfg-min" style="width:auto;margin-left:4px;">
+                  ${[0, 10, 15, 20, 30].map((n) => `<option value="${n}" ${Number(cfg.minutes) === n ? "selected" : ""}>${n === 0 ? "Không giới hạn" : `${n} phút`}</option>`).join("")}
+                </select>
+              </label>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;">
+              <button type="button" class="btn btn-sm ${selUnits.length === 0 ? "btn-primary" : ""}" data-p1-excfg-unit="all">Tất cả 10 Units</button>
+              ${UNITS_ORDER.map((u) => `<button type="button" class="btn btn-sm ${selUnits.includes(u) ? "btn-primary" : ""}" data-p1-excfg-unit="${u}">U${u}</button>`).join("")}
+            </div>
+          </div>
+        `;
       }
 
       const barTitle = p1.examMode === "pack"
         ? `Đề ${String(p1.examPackIdx + 1).padStart(2, "0")}/23 · ${esc(ex.packTag || "")} (10 câu · 3.00đ)`
-        : `Đề Thi Part I Chuẩn ĐHTN (10 câu · 3.00 điểm)`;
+        : p1.examMode === "custom"
+          ? `Đề tự thiết kế · ${esc(ex.customTag || "")}`
+          : `Đề Thi Part I Chuẩn ĐHTN (10 câu · 3.00 điểm)`;
 
       return `
         ${packSwitchBar}
         ${packPanel}
         <div class="exam-timer-bar">
-          <div><strong>${barTitle}</strong> · <span class="badge">${p1.difficulty === "trap" ? "Nâng cao" : "Chuẩn sách"}</span></div>
+          <div><strong>${barTitle}</strong> · <span class="badge">${(p1.examMode === "custom" ? getCustomExamCfg().difficulty : p1.difficulty) === "trap" ? "Nâng cao" : "Chuẩn sách"}</span></div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span class="timer-clock" id="p1-exam-clock">${clockStr}</span>
-            <button type="button" class="btn btn-sm" id="p1-ex-timer-toggle">${p1.examTimerRunning ? "Tạm dừng" : "Bấm giờ 15p"}</button>
+            <button type="button" class="btn btn-sm" id="p1-ex-timer-toggle">${p1.examTimerRunning ? "Tạm dừng" : "Bấm giờ"}</button>
             <button type="button" class="btn btn-sm btn-primary" id="p1-ex-new">${ic("actions/shuffle.png", "ic-sm", 15)}${p1.examMode === "pack" ? "Trộn lại đề này" : "Đề mới"}</button>
           </div>
         </div>
 
-        <h4>A. Match-up (5 câu · 1.50đ)</h4>
-        <div class="table-wrap" style="margin-bottom:14px;">
-          <table>
-            <thead><tr><th>Term</th><th style="width:105px;">Chọn</th><th>Definition (A–E)</th></tr></thead>
-            <tbody>
-              ${ex.matchup.items
-                .map((it, idx) => {
-                  const def = ex.matchup.definitions[idx];
-                  const val = p1.examMuAns[it.num] || "";
-                  const ok = p1.examChecked && val === it.answer;
-                  const bad = p1.examChecked && val !== it.answer;
-                  return `
-                    <tr>
-                      <td><strong>${it.num}. ${esc(it.term)}</strong></td>
-                      <td>
-                        <select class="select" data-p1-ex-mu="${it.num}" ${p1.examChecked ? "disabled" : ""}>
-                          <option value="">--</option>
-                          ${letters.map((l) => `<option value="${l}" ${val === l ? "selected" : ""}>${l}</option>`).join("")}
-                        </select>
-                        ${ok ? `<span class="badge badge-done">${ic("actions/check.png")}</span>` : ""}
-                        ${bad ? `<span class="badge badge-error">${it.answer}</span>` : ""}
-                      </td>
-                      <td><strong>${def.letter}.</strong> ${esc(def.text)}</td>
-                    </tr>
-                  `;
-                })
-                .join("")}
-            </tbody>
-          </table>
-        </div>
-
-        <h4>B. ${ex.partBType === "gaps" ? "Fill in the Gaps (5 câu · 1.50đ)" : "Multiple Choices ABCD (5 câu · 1.50đ)"}</h4>
         ${
-          ex.partBType === "gaps"
+          ex.matchup.items.length > 0
             ? `
+              <h4>A. Match-up (${ex.matchup.items.length} câu)</h4>
+              <div class="table-wrap" style="margin-bottom:14px;">
+                <table>
+                  <thead><tr><th>Term</th><th style="width:105px;">Chọn</th><th>Definition (${letters[0]}–${letters[letters.length - 1]})</th></tr></thead>
+                  <tbody>
+                    ${ex.matchup.items
+                      .map((it, idx) => {
+                        const def = ex.matchup.definitions[idx];
+                        const val = p1.examMuAns[it.num] || "";
+                        const ok = p1.examChecked && val === it.answer;
+                        const bad = p1.examChecked && val !== it.answer;
+                        return `
+                          <tr>
+                            <td><strong>${it.num}. ${esc(it.term)}</strong></td>
+                            <td>
+                              <select class="select" data-p1-ex-mu="${it.num}" ${p1.examChecked ? "disabled" : ""}>
+                                <option value="">--</option>
+                                ${letters.map((l) => `<option value="${l}" ${val === l ? "selected" : ""}>${l}</option>`).join("")}
+                              </select>
+                              ${ok ? `<span class="badge badge-done">${ic("actions/check.png")}</span>` : ""}
+                              ${bad ? `<span class="badge badge-error">${it.answer}</span>` : ""}
+                            </td>
+                            <td><strong>${def.letter}.</strong> ${esc(def.text)}</td>
+                          </tr>
+                        `;
+                      })
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            `
+            : ""
+        }
+
+        ${
+          ex.gapItems.length > 0
+            ? `
+              <h4>${ex.matchup.items.length > 0 ? "B" : "A"}. Fill in the Gaps (${ex.gapItems.length} câu)</h4>
               <div class="alert" style="margin-bottom:10px;">
                 <strong>Word Box:</strong> ${ex.wordBox.map((w) => `<button type="button" class="word-chip" data-p1-ex-chip="${esc(w)}">${esc(w)}</button>`).join("")}
               </div>
@@ -1443,7 +1710,14 @@
                 })
                 .join("")}
             `
-            : ex.abcdItems
+            : ""
+        }
+
+        ${
+          ex.abcdItems.length > 0
+            ? `
+              <h4>${ex.matchup.items.length > 0 ? (ex.gapItems.length > 0 ? "C" : "B") : (ex.gapItems.length > 0 ? "B" : "A")}. Multiple Choices ABCD (${ex.abcdItems.length} câu)</h4>
+              ${ex.abcdItems
                 .map((it) => {
                   const picked = p1.examBAns[it.num];
                   return `
@@ -1465,7 +1739,9 @@
                     </div>
                   `;
                 })
-                .join("")
+                .join("")}
+            `
+            : ""
         }
 
         <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;">
@@ -2279,7 +2555,31 @@
       if (t.matches("[data-p1-exmode]")) {
         p1.examMode = t.dataset.p1Exmode;
         if (p1.examMode === "pack") loadPackExam(p1.examPackIdx);
+        else if (p1.examMode === "custom") generateCustomExam();
         else generateExam30();
+        reRender();
+        return true;
+      }
+      if (t.matches("[data-p1-excfg-unit]")) {
+        const raw = t.dataset.p1ExcfgUnit;
+        const cfg = getCustomExamCfg();
+        if (raw === "all") {
+          cfg.units = [];
+        } else {
+          const u = Number(raw);
+          const list = Array.isArray(cfg.units) ? [...cfg.units] : [];
+          const pos = list.indexOf(u);
+          if (pos >= 0) list.splice(pos, 1);
+          else list.push(u);
+          cfg.units = list;
+        }
+        saveCustomExamCfg();
+        generateCustomExam();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-excustom-build") {
+        generateCustomExam();
         reRender();
         return true;
       }
@@ -2322,12 +2622,14 @@
       }
       if (t.id === "p1-ex-new") {
         if (p1.examMode === "pack") loadPackExam(p1.examPackIdx);
+        else if (p1.examMode === "custom") generateCustomExam();
         else generateExam30();
         reRender();
         return true;
       }
       if (t.id === "p1-ex-new2") {
         if (p1.examMode === "pack") loadPackExam((p1.examPackIdx + 1) % 23);
+        else if (p1.examMode === "custom") generateCustomExam();
         else generateExam30();
         reRender();
         return true;
@@ -2374,24 +2676,27 @@
         p1.examChecked = true;
         clearInterval(p1.examTimerId);
         p1.examTimerRunning = false;
-        let sc = 0;
+        const totalQ = p1.examData.matchup.items.length + p1.examData.gapItems.length + p1.examData.abcdItems.length;
+        let correctQ = 0;
         p1.examData.matchup.items.forEach((it) => {
           const ok = p1.examMuAns[it.num] === it.answer;
-          if (ok) sc += 0.3;
+          if (ok) correctQ++;
           else addWrongItem({ id: `v-${it.vocabId}`, kind: "Part I Đề 3.0đ", prompt: it.term, answer: it.vi || it.answer, hint: it.keyword || "" });
           if (it.vocabId) recordTermResult(it.vocabId, ok);
         });
-        const bList = p1.examData.partBType === "gaps" ? p1.examData.gapItems : p1.examData.abcdItems;
-        bList.forEach((it) => {
-          const ok =
-            p1.examData.partBType === "gaps"
-              ? (p1.examBAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase()
-              : p1.examBAns[it.num] === it.answer;
-          if (ok) sc += 0.3;
-          else addWrongItem({ id: `v-${it.vocabId || (it.question || it.prompt).slice(0, 32)}`, kind: "Part I Đề 3.0đ", prompt: it.question || it.prompt, answer: it.answer, hint: it.keyword || "" });
+        p1.examData.gapItems.forEach((it) => {
+          const ok = (p1.examBAns[it.num] || "").trim().toLowerCase() === it.answer.toLowerCase();
+          if (ok) correctQ++;
+          else addWrongItem({ id: `v-${it.vocabId || it.prompt.slice(0, 32)}`, kind: "Part I Đề 3.0đ", prompt: it.prompt, answer: it.answer, hint: it.keyword || "" });
           if (it.vocabId) recordTermResult(it.vocabId, ok);
         });
-        const roundedScore = Math.round(sc * 100) / 100;
+        p1.examData.abcdItems.forEach((it) => {
+          const ok = p1.examBAns[it.num] === it.answer;
+          if (ok) correctQ++;
+          else addWrongItem({ id: `v-${it.vocabId || it.question.slice(0, 32)}`, kind: "Part I Đề 3.0đ", prompt: it.question, answer: it.answer, hint: it.keyword || "" });
+          if (it.vocabId) recordTermResult(it.vocabId, ok);
+        });
+        const roundedScore = totalQ > 0 ? Math.round((correctQ / totalQ) * 300) / 100 : 0;
         if (p1.examMode === "pack" && typeof p1.examData.packIdx === "number") {
           const pk = ensureExamPackState();
           const prev = pk[p1.examData.packIdx] || { best: 0, perfect: false, attempts: 0 };
@@ -2970,6 +3275,19 @@
         if (typeof p1.muOrigIdx === "number") buildOrigTableSet(p1.muOrigIdx, "keep");
         resetMuRoundUi();
         showToast(val === 0 ? "12 Bảng: Hiển thị cả bảng" : `12 Bảng: ${val} câu / lần`);
+        reRender();
+        return true;
+      }
+      if (t.id && t.id.startsWith("p1-excfg-")) {
+        const cfg = getCustomExamCfg();
+        if (t.id === "p1-excfg-mu") cfg.muCount = Number(t.value);
+        else if (t.id === "p1-excfg-btype") cfg.partBType = t.value;
+        else if (t.id === "p1-excfg-bcount") cfg.bCount = Number(t.value);
+        else if (t.id === "p1-excfg-bsource") cfg.bSource = t.value;
+        else if (t.id === "p1-excfg-diff") cfg.difficulty = t.value;
+        else if (t.id === "p1-excfg-min") cfg.minutes = Number(t.value);
+        saveCustomExamCfg();
+        generateCustomExam();
         reRender();
         return true;
       }

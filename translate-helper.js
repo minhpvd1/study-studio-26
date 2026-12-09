@@ -145,7 +145,7 @@
   let selTimer = null;
 
   document.addEventListener("mouseup", (e) => {
-    if (e.target.closest(".vi-sel-popover, input, textarea, select") || (e.target.closest("button") && !e.target.closest(".option-btn"))) return;
+    if (e.target.closest(".vi-sel-popover, input, textarea, select") || (e.target.closest("button") && !e.target.closest(".option-btn, .word-chip"))) return;
     clearTimeout(selTimer);
     selTimer = setTimeout(async () => {
       const selObj = window.getSelection();
