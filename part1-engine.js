@@ -3,6 +3,7 @@
 
   const UNITS_ORDER = [12, 11, 13, 5, 1, 4, 7, 8, 9, 10];
   const BOX_INTERVALS_MS = [0, 10 * 60e3, 6 * 3600e3, 24 * 3600e3, 3 * 86400e3, 7 * 86400e3];
+  const FLAGGED_BATCH_OPTIONS = [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 0];
 
   function createPart1Master(D, getState, saveState, helpers) {
     const { esc, shuffle, speakEn, addWrongItem, removeWrongItem, showToast } = helpers;
@@ -31,6 +32,9 @@
       muOrigIdx: 0,
       muOrigShuffled: {},
       muFlaggedData: null,
+      muFlaggedBatches: [],
+      muFlaggedBatchIdx: 0,
+      muFlaggedChunkSize: 5,
       muListFilter: "all", // all | flagged | unflagged
       muListQuery: "",
       muGenData: null,
@@ -297,19 +301,139 @@
       };
     }
 
-    function buildFlaggedOrigSet() {
+    function makeMatchupLetters(count) {
+      const alpha = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        if (i < 26) out.push(alpha[i]);
+        else out.push(alpha[Math.floor(i / 26) - 1] + alpha[i % 26]);
+      }
+      return out;
+    }
+
+    function getFlaggedBatchSize() {
+      const raw = getState().muFlaggedBatch;
+      if (raw === 0) return 0;
+      const n = Number(raw);
+      if (Number.isInteger(n) && n >= 2 && n <= 120) return n;
+      return 5;
+    }
+
+    function setFlaggedBatchSize(val) {
+      const s = getState();
+      const n = Number(val);
+      s.muFlaggedBatch = n === 0 ? 0 : Math.max(2, Math.min(120, n || 5));
+      saveState();
+    }
+
+    function renderFlaggedBatchSelect(totalFlagged, selectId = "p1-mu-flagged-batch") {
+      const cur = getFlaggedBatchSize();
+      const opts = FLAGGED_BATCH_OPTIONS.includes(cur)
+        ? FLAGGED_BATCH_OPTIONS
+        : [...FLAGGED_BATCH_OPTIONS.filter((x) => x !== 0), cur, 0].sort((a, b) => (a === 0 ? 1 : b === 0 ? -1 : a - b));
+      return `
+        <select class="select" id="${selectId}" aria-label="Số câu mỗi lần trong Bảng từ đã ghim" style="width:auto;min-width:110px;padding:4px 10px;font-size:0.86rem;font-weight:600;">
+          ${opts
+            .map((opt) => {
+              const label = opt === 0 ? `Tất cả (${totalFlagged} từ)` : `${opt} câu / lần`;
+              return `<option value="${opt}" ${cur === opt ? "selected" : ""}>${label}</option>`;
+            })
+            .join("")}
+        </select>
+      `;
+    }
+
+    function buildFlaggedOrigSet(action = "keep") {
       const flaggedList = getMuFunnelStats().flaggedList;
       if (!flaggedList.length) {
         p1.muFlaggedData = null;
+        p1.muFlaggedBatches = [];
+        p1.muFlaggedBatchIdx = 0;
         return null;
       }
-      const picked = shuffle(flaggedList).slice(0, 15);
-      const letters = "ABCDEFGHIJKLMNO".slice(0, picked.length).split("");
+      const byId = new Map(flaggedList.map((v) => [v.id, v]));
+      const batchSetting = getFlaggedBatchSize();
+      const chunkSize = batchSetting === 0 ? flaggedList.length : Math.max(2, batchSetting);
+
+      if (
+        action === "shuffle" ||
+        !Array.isArray(p1.muFlaggedBatches) ||
+        !p1.muFlaggedBatches.length ||
+        p1.muFlaggedChunkSize !== chunkSize
+      ) {
+        const ids = shuffle(flaggedList).map((v) => v.id);
+        p1.muFlaggedBatches = [];
+        for (let i = 0; i < ids.length; i += chunkSize) {
+          p1.muFlaggedBatches.push(ids.slice(i, i + chunkSize));
+        }
+        p1.muFlaggedChunkSize = chunkSize;
+        p1.muFlaggedBatchIdx = 0;
+      } else {
+        const curIdx = Math.min(Math.max(0, p1.muFlaggedBatchIdx || 0), p1.muFlaggedBatches.length - 1);
+        let targetNextOrder = curIdx;
+        if (action === "next") targetNextOrder = curIdx + 1;
+        else if (action === "prev") targetNextOrder = Math.max(0, curIdx - 1);
+
+        const seen = new Set();
+        const cleaned = [];
+        let mappedIdx = 0;
+        let wrapped = false;
+
+        if (action === "next" && targetNextOrder >= p1.muFlaggedBatches.length) {
+          const ids = shuffle(flaggedList).map((v) => v.id);
+          for (let i = 0; i < ids.length; i += chunkSize) {
+            cleaned.push(ids.slice(i, i + chunkSize));
+          }
+          mappedIdx = 0;
+          wrapped = true;
+        } else {
+          p1.muFlaggedBatches.forEach((batch, idx) => {
+            const valid = batch.filter((id) => byId.has(id) && !seen.has(id));
+            valid.forEach((id) => seen.add(id));
+            if (valid.length > 0) {
+              if (idx < targetNextOrder) mappedIdx = cleaned.length + 1;
+              else if (idx === targetNextOrder) mappedIdx = cleaned.length;
+              cleaned.push(valid);
+            }
+          });
+          const added = shuffle(flaggedList.filter((v) => !seen.has(v.id))).map((v) => v.id);
+          for (const id of added) {
+            if (cleaned.length && cleaned[cleaned.length - 1].length < chunkSize) {
+              cleaned[cleaned.length - 1].push(id);
+            } else {
+              cleaned.push([id]);
+            }
+          }
+          if (!cleaned.length) {
+            const ids = shuffle(flaggedList).map((v) => v.id);
+            for (let i = 0; i < ids.length; i += chunkSize) cleaned.push(ids.slice(i, i + chunkSize));
+            mappedIdx = 0;
+          } else if (mappedIdx >= cleaned.length) {
+            const ids = shuffle(flaggedList).map((v) => v.id);
+            cleaned.length = 0;
+            for (let i = 0; i < ids.length; i += chunkSize) cleaned.push(ids.slice(i, i + chunkSize));
+            mappedIdx = 0;
+            wrapped = true;
+          }
+        }
+        p1.muFlaggedBatches = cleaned;
+        p1.muFlaggedBatchIdx = mappedIdx;
+        if (wrapped) {
+          showToast(`🎉 Đã ôn hết vòng ${flaggedList.length} từ đã ghim! Đã trộn vòng mới.`);
+        }
+      }
+
+      const activeIds = p1.muFlaggedBatches[p1.muFlaggedBatchIdx] || [];
+      const picked = shuffle(activeIds.map((id) => byId.get(id)).filter(Boolean));
+      const letters = makeMatchupLetters(picked.length);
       const defs = shuffle(picked.map((t) => ({ id: t.id, text: t.definition })));
       const map = {};
       defs.forEach((d, i) => (map[d.id] = letters[i]));
       p1.muFlaggedData = {
-        title: `📌 Bảng từ đã ghim (${picked.length}${flaggedList.length > 15 ? "/" + flaggedList.length : ""} từ)`,
+        title: `📌 Bảng từ đã ghim (${picked.length}${flaggedList.length > picked.length ? "/" + flaggedList.length : ""} từ)`,
+        roundIdx: p1.muFlaggedBatchIdx + 1,
+        totalRounds: p1.muFlaggedBatches.length,
+        totalFlagged: flaggedList.length,
         items: picked.map((t, i) => ({
           num: i + 1,
           term: t.term,
@@ -1056,7 +1180,7 @@
             <button type="button" class="btn btn-sm ${p1.muListFilter === "flagged" ? "btn-primary" : ""}" data-p1-mulist-filter="flagged">${ic("ui/pin.png", "ic-sm", 15)}Đã ghim (${fs.flaggedCount})</button>
             <button type="button" class="btn btn-sm ${p1.muListFilter === "unflagged" ? "btn-primary" : ""}" data-p1-mulist-filter="unflagged">Chưa ghim (${fs.total - fs.flaggedCount})</button>
             <input type="search" class="input" id="p1-mulist-search" value="${esc(p1.muListQuery)}" placeholder="Tìm nhanh thuật ngữ / nghĩa..." style="max-width:240px;" />
-            ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm btn-primary" data-p1-muorig="flagged">${ic("actions/next.png", "ic-sm", 15)}Làm Bảng ôn</button>` : ""}
+            ${fs.flaggedCount > 0 ? `${renderFlaggedBatchSelect(fs.flaggedCount, "p1-mulist-flagged-batch")}<button type="button" class="btn btn-sm btn-primary" data-p1-muorig="flagged">${ic("actions/next.png", "ic-sm", 15)}Làm Bảng ôn</button>` : ""}
             ${fs.flaggedCount > 0 ? `<button type="button" class="btn btn-sm" id="p1-mu-unflag-all">${ic("actions/cross.png", "ic-sm", 15)}Bỏ ghim hết</button>` : ""}
           </div>
           <div class="table-wrap">
@@ -1143,10 +1267,37 @@
           </div>
         `;
       } else if (p1.muMode === "orig") {
-        modeHeader = `
-          ${origNavBar}
-          <div class="card-ornate" style="font-weight:600;margin-bottom:10px;color:var(--text-muted);">${p1.muOrigIdx === "flagged" ? `<img class="card-bookmark-tag" width="20" height="26" src="assets/frames/bookmark.png" alt="" />` : ""}${esc(data.title || "")}</div>
-        `;
+        if (p1.muOrigIdx === "flagged") {
+          modeHeader = `
+            ${origNavBar}
+            <div class="mu-funnel-card card-ornate">
+              <img class="card-bookmark-tag" width="20" height="26" src="assets/frames/bookmark.png" alt="" />
+              <div class="mu-funnel-top" style="margin-bottom:0;padding-right:26px;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong>${esc(data.title || "")}</strong>
+                  ${data.totalRounds > 1 ? `<span class="badge">Lượt ${data.roundIdx}/${data.totalRounds}</span>` : ""}
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <label for="p1-mu-flagged-batch" style="display:inline-flex;align-items:center;gap:5px;font-size:0.85rem;font-weight:600;color:var(--ink-secondary);">
+                    ${ic("actions/gear.png", "ic-sm", 14)}Mỗi lần:
+                  </label>
+                  ${renderFlaggedBatchSelect(fs.flaggedCount, "p1-mu-flagged-batch")}
+                  ${
+                    data.totalRounds > 1
+                      ? `<button type="button" class="btn btn-sm" id="p1-mu-flagged-prev" title="Quay lại lượt trước" ${data.roundIdx <= 1 ? "disabled" : ""}>←</button>
+                         <button type="button" class="btn btn-sm ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-flagged-next-top" title="Chuyển sang lượt từ ghim tiếp theo">${ic("actions/next.png", "ic-sm", 14)}${data.roundIdx < data.totalRounds ? "Lượt tiếp" : "Vòng mới"}</button>`
+                      : ""
+                  }
+                </div>
+              </div>
+            </div>
+          `;
+        } else {
+          modeHeader = `
+            ${origNavBar}
+            <div class="card-ornate" style="font-weight:600;margin-bottom:10px;color:var(--text-muted);">${esc(data.title || "")}</div>
+          `;
+        }
       } else {
         modeHeader = `<div style="margin-bottom:12px;"><button type="button" class="btn btn-sm btn-primary" id="p1-mu-regen">${ic("actions/shuffle.png", "ic-sm", 15)}Sinh bảng mới (${p1.muGenData.items.length} cặp)</button></div>`;
       }
@@ -1222,7 +1373,15 @@
           ${
             p1.muMode === "smart"
               ? `<button type="button" class="btn ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-smart-next">${ic("actions/next.png", "ic-sm", 15)}Tiếp 5</button>`
-              : `<button type="button" class="btn" id="p1-mu-reset">${ic("actions/shuffle.png", "ic-sm", 15)}Làm lại</button>`
+              : p1.muMode === "orig" && p1.muOrigIdx === "flagged"
+                ? `${
+                    data.totalRounds > 1
+                      ? `<button type="button" class="btn ${(p1.muChecked || allAnswered) ? "btn-primary" : ""}" id="p1-mu-flagged-next">${ic("actions/next.png", "ic-sm", 15)}${data.roundIdx < data.totalRounds ? `Lượt tiếp (${data.roundIdx + 1}/${data.totalRounds})` : `Vòng mới (1/${data.totalRounds})`}</button>`
+                      : ""
+                  }
+                  <button type="button" class="btn" id="p1-mu-flagged-retry" title="Giữ nguyên các từ của lượt này, đảo vị trí định nghĩa để làm lại">${ic("actions/reset.png", "ic-sm", 15)}Làm lại lượt này</button>
+                  <button type="button" class="btn" id="p1-mu-reset" title="Xáo trộn toàn bộ từ đã ghim từ Lượt 1">${ic("actions/shuffle.png", "ic-sm", 15)}Trộn bộ mới</button>`
+                : `<button type="button" class="btn" id="p1-mu-reset">${ic("actions/shuffle.png", "ic-sm", 15)}Làm lại</button>`
           }
           ${p1.muChecked ? `<span class="badge badge-done">Đúng ${okCount} / ${data.items.length}</span>` : ""}
         </div>
@@ -1776,7 +1935,7 @@
       if (t.matches("[data-p1-muorig]")) {
         const raw = t.dataset.p1Muorig;
         p1.muOrigIdx = raw === "flagged" || raw === "list" ? raw : Number(raw);
-        if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet();
+        if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet("keep");
         else if (typeof p1.muOrigIdx === "number") buildShuffledOrigSet(p1.muOrigIdx);
         resetMuRoundUi();
         reRender();
@@ -1804,6 +1963,8 @@
             if (m[k]) m[k].flagged = false;
           });
           p1.muFlaggedData = null;
+          p1.muFlaggedBatches = [];
+          p1.muFlaggedBatchIdx = 0;
           saveState();
           showToast("Đã bỏ ghim toàn bộ.");
           reRender();
@@ -1866,6 +2027,9 @@
       if (t.id === "p1-mu-reset-funnel") {
         if (confirm("Đặt lại toàn bộ tiến độ phễu 115 câu?")) {
           getState().muMastery = {};
+          p1.muFlaggedData = null;
+          p1.muFlaggedBatches = [];
+          p1.muFlaggedBatchIdx = 0;
           saveState();
           p1.muSmartFilter = "all";
           generateSmartMatchup();
@@ -1905,11 +2069,29 @@
         reRender();
         return true;
       }
+      if (t.id === "p1-mu-flagged-next" || t.id === "p1-mu-flagged-next-top") {
+        buildFlaggedOrigSet("next");
+        resetMuRoundUi();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-flagged-prev") {
+        buildFlaggedOrigSet("prev");
+        resetMuRoundUi();
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-flagged-retry") {
+        buildFlaggedOrigSet("retry");
+        resetMuRoundUi();
+        reRender();
+        return true;
+      }
       if (t.id === "p1-mu-reset") {
         if (p1.muMode === "smart") {
           generateSmartMatchup();
         } else if (p1.muMode === "orig") {
-          if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet();
+          if (p1.muOrigIdx === "flagged") buildFlaggedOrigSet("shuffle");
           else buildShuffledOrigSet(p1.muOrigIdx);
           resetMuRoundUi();
         } else {
@@ -2262,6 +2444,15 @@
         p1.gapGenData = null;
         p1.abcdGenItems = [];
         p1.typeItems = [];
+        reRender();
+        return true;
+      }
+      if (t.id === "p1-mu-flagged-batch" || t.id === "p1-mulist-flagged-batch") {
+        const val = Number(t.value);
+        setFlaggedBatchSize(val);
+        buildFlaggedOrigSet("shuffle");
+        resetMuRoundUi();
+        showToast(val === 0 ? "📌 Bảng ghim: Hiển thị tất cả từ đã ghim" : `📌 Bảng ghim: ${val} câu / lần`);
         reRender();
         return true;
       }
